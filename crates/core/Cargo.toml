@@ -1,0 +1,17 @@
+[package]
+name = "harnesswatch-core"
+description = "Event model, log adapters and redaction for harnesswatch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+regex.workspace = true
+toml.workspace = true

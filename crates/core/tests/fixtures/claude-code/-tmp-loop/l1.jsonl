@@ -1,0 +1,6 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r0","name":"Read","input":{"file_path":"/repo/missing.md"}}]},"timestamp":"2026-12-20T09:00:00.000Z","sessionId":"x"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r0","content":"ok"}]},"timestamp":"2026-12-20T09:00:01.000Z","sessionId":"x"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r1","name":"Read","input":{"file_path":"/repo/missing.md"}}]},"timestamp":"2026-12-20T09:01:00.000Z","sessionId":"x"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r1","content":"ok"}]},"timestamp":"2026-12-20T09:01:01.000Z","sessionId":"x"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"r2","name":"Read","input":{"file_path":"/repo/missing.md"}}]},"timestamp":"2026-12-20T09:02:00.000Z","sessionId":"x"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r2","content":"ok"}]},"timestamp":"2026-12-20T09:02:01.000Z","sessionId":"x"}

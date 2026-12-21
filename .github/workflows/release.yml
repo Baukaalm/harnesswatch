@@ -1,0 +1,128 @@
+name: release
+
+# A tag `v1.2.3` on a commit whose Cargo.toml says 1.2.3 builds the binaries and publishes them to
+# npm: one package per OS and CPU, then `harnesswatch`, the launcher that depends on them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.ref_name }}
+
+jobs:
+  check:
+    name: the tag is the version, tests pass
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The tag is the version in Cargo.toml
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$version" != "$TAG" ]; then
+            echo "tag $TAG, Cargo.toml $version: they must match" >&2
+            exit 1
+          fi
+      - run: cargo test --workspace --locked
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { os: macos-latest, target: aarch64-apple-darwin }
+          - { os: macos-latest, target: x86_64-apple-darwin }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup target add ${{ matrix.target }}
+      - name: A linker for static Linux binaries
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked -p harnesswatch --target ${{ matrix.target }}
+      - name: Run what was built through the npm launcher
+        # The Intel macOS binary is cross-built on Apple silicon and cannot run here.
+        if: matrix.target != 'x86_64-apple-darwin'
+        run: node npm/test.mjs "target/${{ matrix.target }}/release/harnesswatch"
+      - name: Pack the npm package of this target
+        # A tarball, not a folder: an uploaded folder loses the executable bit.
+        run: |
+          exe=""; [ "${{ runner.os }}" = "Windows" ] && exe=".exe"
+          mkdir -p dist
+          dir=$(node npm/build.mjs platform "${{ matrix.target }}" "target/${{ matrix.target }}/release/harnesswatch$exe" dist/pkg)
+          (cd "$dir" && npm pack --pack-destination "$GITHUB_WORKSPACE/dist")
+          ls -l dist/*.tgz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: npm-${{ matrix.target }}
+          path: dist/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish to npm
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # npm provenance: proof that this workflow built the package
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: npm-*
+          path: dist
+          merge-multiple: true
+      - name: Pack the launcher
+        run: |
+          dir=$(node npm/build.mjs launcher dist/pkg)
+          (cd "$dir" && npm pack --pack-destination "$GITHUB_WORKSPACE/dist")
+          ls -l dist/*.tgz
+          [ "$(ls dist/*.tgz | wc -l)" = 6 ] || { echo "expected 5 binary packages and the launcher" >&2; exit 1; }
+      - name: Publish, the binary packages first
+        env:
+          # Needed until every package has this workflow as its trusted publisher on npmjs.com;
+          # after that npm signs in through OIDC and the secret can be deleted.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${TAG#v}"
+          publish() {
+            name=$(basename "$1" "-$version.tgz")
+            # A rerun after a half-finished release skips what is already out.
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "$name@$version is already published"
+            else
+              npm publish "$1" --access public --provenance
+            fi
+          }
+          for file in dist/harnesswatch-*-"$version".tgz; do publish "$file"; done
+          publish "dist/harnesswatch-$version.tgz"
+      - name: The GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --generate-notes --title "harnesswatch $TAG"

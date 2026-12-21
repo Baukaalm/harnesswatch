@@ -1,0 +1,3 @@
+{"type":"user","message":{"role":"user","content":"<command-name>/build-slice</command-name>"},"timestamp":"2026-12-20T10:00:00.000Z","sessionId":"d0"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"b","name":"Bash","input":{"command":"ls"}}]},"timestamp":"2026-12-20T10:00:01.000Z","sessionId":"d0"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"b","content":"ok"}]},"timestamp":"2026-12-20T10:00:02.000Z","sessionId":"d0"}

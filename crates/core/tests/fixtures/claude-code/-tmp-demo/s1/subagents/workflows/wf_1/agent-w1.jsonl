@@ -1,0 +1,1 @@
+{"parentUuid":null,"isSidechain":true,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"w1","name":"Read","input":{"file_path":"/repo/README.md"}}]},"timestamp":"2026-12-20T10:06:00.000Z","sessionId":"s1"}

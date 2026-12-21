@@ -1,0 +1,4 @@
+{"type":"user","message":{"content":"hi"},"timestamp":"2026-12-19T09:00:00Z"}
+{"type":"user","message":{"content":"<command-name>/compact</command-name>"},"timestamp":"2026-12-19T09:01:00Z"}
+{"parentUuid":"c","isSidechain":false,"type":"user","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"Base directory for this skill: /tmp/other/.claude/skills/demo\n\n# Demo skill\nSteps the harness adds after a slash command."}]},"timestamp":"2026-12-20T11:02:00.000Z","sessionId":"s9"}
+{"parentUuid":"d","isSidechain":false,"type":"user","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation. Earlier the owner ran <command-name>/demo</command-name>."},"timestamp":"2026-12-20T11:03:00.000Z","sessionId":"s9"}

@@ -1,0 +1,5 @@
+{"ts":"2026-12-20T09:00:00Z","kind":"prompt","target":"ship it"}
+{"ts":1797757201000,"kind":"tool_call","tool":"Bash","target":"git commit -m x --no-verify","call_id":"a"}
+{"ts":1797757202000,"kind":"tool_result","call_id":"a","error":"hook","target":"blocked by hook: token=supersecretvalue123"}
+{"ts":1797757203000,"kind":"wobble"}
+not json

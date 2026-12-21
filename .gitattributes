@@ -1,0 +1,2 @@
+# One line ending everywhere: fixtures are compared byte for byte and logs are read by line.
+* text=auto eol=lf

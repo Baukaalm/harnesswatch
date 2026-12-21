@@ -1,0 +1,1211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>harnesswatch</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  /* The look: graphite on off-white, no accent colour. Red and amber only say
+     that something failed or needs a look. */
+  :root {
+    color-scheme: light dark;
+    --bg: #fafafa; --fg: #111111; --text: #2f2f2f; --mid: #737373; --line: #e6e6e6; --soft: #f0f0f0;
+    --bad: #c62f3a; --look: #8f5a00;
+    --sans: "Space Grotesk Variable", "Space Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121212; --fg: #f0f0f0; --text: #cdcdcd; --mid: #8a8a8a; --line: #272727; --soft: #1b1b1b; --bad: #ff6b72; --look: #e0a84a; }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: var(--bg); color: var(--fg); font-family: var(--sans); overflow: hidden;
+               font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+  button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+  /* The findings stand beside the map, always in view: they are what the page is for. The log
+     and the table of sessions wait folded under both. */
+  .app { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 27%); column-gap: 20px;
+         grid-template-areas: "head head" "verdict verdict" "checks checks" "stage side" "bottom bottom";
+         grid-template-rows: auto auto auto minmax(0, 1fr) 30vh; height: 100vh; padding: 0 24px; transition: grid-template-rows .3s ease; }
+  .app.collapsed { grid-template-rows: auto auto auto minmax(0, 1fr) 36px; }
+  .head { grid-area: head; } .verdict { grid-area: verdict; } .checks { grid-area: checks; }
+  .stage { grid-area: stage; } .side { grid-area: side; } .bottom { grid-area: bottom; }
+
+  .head { display: flex; align-items: center; gap: 24px; padding: 16px 0 0; }
+  .name { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .seg { display: inline-flex; border: 1px solid var(--fg); border-radius: 3px; overflow: hidden; }
+  .seg button { padding: 5px 14px; font-size: 13px; color: var(--mid); }
+  .seg button + button { border-left: 1px solid var(--fg); }
+  .seg button[aria-selected="true"] { background: var(--fg); color: var(--bg); }
+  /* as wide as its longest word, `connecting`: the link beside it stays put when the word changes */
+  .badge { margin-left: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: calc(15px + 10ch); font: 12px/1 var(--mono); color: var(--mid); }
+  .star { margin-left: auto; font: 12px/1 var(--mono); color: var(--mid); text-decoration: none; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+  .star:hover, .star:focus-visible { color: var(--fg); border-bottom-color: var(--fg); }
+  .star + .badge { margin-left: 22px; }
+  .badge i { width: 7px; height: 7px; border-radius: 50%; background: var(--fg); animation: beat 1.6s infinite; }
+  .badge.off i { background: var(--bad); animation: none; }
+  @keyframes beat { 50% { opacity: .2; } }
+
+  /* The verdict keeps one height whether there is a lead under it or not, and before the first
+     data arrives: the map below never moves when a finding comes, goes, or the tab changes. */
+  .verdict { padding: 18px 0 0; min-height: calc(18px + clamp(22px, 2.6vw, 32px) * 1.12 + 48px); }
+  .statement { font-size: clamp(22px, 2.6vw, 32px); font-weight: 500; line-height: 1.12; letter-spacing: -0.03em; }
+  .lead { margin-top: 8px; font-size: 15px; line-height: 18px; color: var(--text); }
+  .lead:empty { display: none; }
+  .scope { margin-top: 4px; font-size: 14px; line-height: 18px; min-height: 18px; color: var(--mid); }
+  .lead button, .scope button { text-decoration: underline; text-underline-offset: .2em; color: var(--fg); }
+
+  .checks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 24px; margin-top: 14px; border-top: 1px solid var(--fg); }
+  .check { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 8px; padding: 10px 0 12px; border-bottom: 2px solid transparent; }
+  .check:hover b { text-decoration: underline; text-underline-offset: .2em; }
+  .check.on { border-bottom-color: var(--fg); }
+  .check .mark { grid-row: 1 / 3; font: 600 13px/20px var(--mono); color: var(--mid); }
+  .check b { font-size: 14px; font-weight: 500; line-height: 20px; }
+  .check span.ans { font-size: 13px; line-height: 18px; height: 36px; color: var(--mid); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .check.bad .mark, .check.bad span.ans { color: var(--bad); }
+
+  .stage { position: relative; min-height: 0; margin-top: 10px; }
+  #graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* The first thing the page asks: what the harness is. It lies over the wall until answered. */
+  .setup { position: absolute; inset: 0; z-index: 2; overflow: auto; padding: 4px 16px 24px 0; background: var(--bg); }
+  .setup h2 { font-size: 20px; font-weight: 500; letter-spacing: -0.02em; }
+  .setup .cap { margin-top: 6px; max-width: 88ch; font-size: 14px; line-height: 1.5; color: var(--text); }
+  .setup fieldset { margin-top: 18px; border: 0; }
+  .setup legend { width: 100%; padding-bottom: 6px; border-bottom: 1px solid var(--line); font: 10px/1.6 var(--mono); letter-spacing: .06em; color: var(--mid); }
+  .setup legend button { margin-left: 10px; letter-spacing: 0; text-decoration: underline; text-underline-offset: .2em; }
+  .setup .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 2px 24px; margin-top: 8px; }
+  .setup label { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 4px 0; font-size: 14px; cursor: pointer; }
+  .setup input { grid-row: 1 / 3; width: 15px; height: 15px; margin-top: 3px; accent-color: var(--fg); }
+  .setup label b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup label span { font: 11px/1.5 var(--mono); color: var(--mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup .acts { position: sticky; bottom: -24px; display: flex; align-items: center; gap: 16px; margin-top: 20px; padding: 12px 0 20px; background: var(--bg); border-top: 1px solid var(--fg); font-size: 14px; }
+  .setup .go { padding: 7px 16px; border: 1px solid var(--fg); border-radius: 3px; background: var(--fg); color: var(--bg); font-weight: 500; }
+  .setup .acts button:not(.go) { text-decoration: underline; text-underline-offset: .2em; color: var(--mid); }
+  .setup .msg { color: var(--bad); }
+
+  .bottom { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: 36px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--fg); }
+  .bar { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 500; user-select: none; }
+  .bar .chev { display: inline-block; transition: transform .3s; color: var(--mid); }
+  .app.collapsed .bar .chev { transform: rotate(-90deg); }
+  .bar kbd { font: 11px/1 var(--mono); color: var(--mid); border: 1px solid var(--line); border-radius: 3px; padding: 2px 5px; }
+  .bar .last { margin-left: auto; flex: 1 1 0; min-width: 0; max-width: 70%; text-align: right; font: 12px var(--mono); color: var(--mid);
+               overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; transition: opacity .3s; }
+  .app.collapsed .bar .last { opacity: 1; }
+
+  .feed, .table { min-height: 0; overflow-y: auto; }
+  .table { display: none; }
+  .app[data-mode="past"] .feed { display: none; }
+  .app[data-mode="past"] .table { display: block; }
+  .row { display: grid; grid-template-columns: 64px 170px 110px minmax(0, 1fr) 130px; gap: 12px; align-items: baseline;
+         padding: 5px 0; font-size: 13px; border-bottom: 1px solid var(--line); }
+  .row.say, .row.prompt, .row.compact { grid-template-columns: 64px 170px minmax(0, 1fr); color: var(--mid); }
+  .row.prompt { color: var(--fg); }
+  .row.err .tool, .row.finding .tool, .k-err { color: var(--bad); }
+  .row.finding.note .tool, .k-note { color: var(--look); }
+  .row .who i { display: none; }
+  .row time { font: 12px var(--mono); color: var(--mid); }
+  .row .who, .row .tgt, .row .node, .row .tool { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .row .who { color: var(--text) !important; }
+  .row .tool { font: 12px var(--mono); }
+  .row .tgt { color: var(--text); font-family: var(--mono); font-size: 12px; }
+  .row .node { text-align: right; color: var(--mid); }
+  .empty { padding: 18px 0; color: var(--mid); font-size: 14px; line-height: 1.7; }
+  .empty b { color: var(--fg); font-weight: 500; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { position: sticky; top: 0; background: var(--bg); text-align: left; font-weight: 400; color: var(--mid); padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
+  td { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td.n, th.n { text-align: right; }
+  td.t { font: 12px var(--mono); color: var(--mid); }
+  td.bad { color: var(--bad); }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td { background: var(--soft); }
+  tbody tr.sel td { background: var(--soft); font-weight: 600; }
+
+  .side { min-height: 0; overflow-y: auto; margin-top: 10px; border-left: 1px solid var(--line); padding: 0 12px 0 16px; }
+  .side h2 { position: sticky; top: 0; z-index: 1; background: var(--bg); padding: 0 0 8px; font-size: 13px; font-weight: 500; border-bottom: 1px solid var(--line); }
+  .side h2 button { float: right; color: var(--mid); font-weight: 400; text-decoration: underline; text-underline-offset: .2em; }
+  .fnd { border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1.4; scroll-margin-top: 36px; }
+  .fh { display: grid; grid-template-columns: 16px minmax(0, 1fr) 12px; gap: 2px 6px; width: 100%; padding: 8px 0; }
+  .fh:hover b { text-decoration: underline; text-underline-offset: .2em; }
+  .fh .sev { grid-row: 1 / 3; font: 600 12px/18px var(--mono); color: var(--mid); }
+  .fnd.warn .sev { color: var(--bad); }
+  .fh b { font-weight: 500; overflow-wrap: anywhere; }
+  .fh .chev { color: var(--mid); transition: transform .2s; }
+  .fnd.open .fh .chev { transform: rotate(90deg); }
+  .fh .meta { grid-column: 2 / 4; color: var(--mid); font: 11px/1.6 var(--mono); }
+  .fb { padding: 0 0 12px 22px; }
+  .fb h3 { margin-top: 8px; font: 11px/1.6 var(--mono); font-weight: 400; color: var(--mid); }
+  .fb p { color: var(--text); }
+  .fb ul { list-style: none; }
+  .fb li { margin-top: 6px; padding-top: 6px; border-top: 1px dotted var(--line); }
+  .fb li:first-child { border-top: 0; padding-top: 0; }
+  .fb time { font: 11px var(--mono); color: var(--mid); margin-right: 6px; }
+  .fb .sess { text-decoration: underline; text-underline-offset: .2em; }
+  .fb code { display: block; margin-top: 2px; font: 11px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; user-select: all; }
+  .fb code.ref { color: var(--mid); }
+  .side .none { padding: 12px 0; color: var(--mid); font-size: 13px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="app" id="app" data-mode="now">
+  <header class="head">
+    <span class="name" id="title">harnesswatch</span>
+    <nav class="seg" role="tablist" aria-label="View">
+      <button role="tab" data-mode="now" id="tabNow" aria-selected="true" title="Sessions active in the last hour (1)">Current session</button>
+      <button role="tab" data-mode="past" aria-selected="false" title="Every session in the window (2)">All sessions</button>
+    </nav>
+    <a class="star" href="https://github.com/Baukaalm/harnesswatch" target="_blank" rel="noopener noreferrer" title="harnesswatch is open source. A star helps others find it.">Useful? Star it on GitHub</a>
+    <span class="badge off" id="badge"><i></i><span id="badgeText">connecting</span></span>
+  </header>
+  <section class="verdict">
+    <h1 class="statement" id="statement">Reading your sessions…</h1>
+    <p class="lead" id="lead"></p>
+    <p class="scope" id="scope"></p>
+  </section>
+  <section class="checks" id="checks">
+    <button class="check" data-q="rules" title="Rule violations: commits nobody asked for, edits left unverified, skipped checks, your own rules"><span class="mark">·</span><b>Does the agent follow your rules?</b><span class="ans"></span></button>
+    <button class="check" data-q="errors" title="Failed tool calls, and calls you or a permission rule refused. The aim is under 3.3% failed."><span class="mark">·</span><b>Do tool calls go through?</b><span class="ans"></span></button>
+    <button class="check" data-q="loops" title="The same call or error again and again, turns that end with nothing done"><span class="mark">·</span><b>Does it work without looping?</b><span class="ans"></span></button>
+    <button class="check" data-q="use" title="Skills, subagents, hooks, MCP servers and the verify gate your harness defines, and whether sessions used them"><span class="mark">·</span><b>Is your harness used?</b><span class="ans"></span></button>
+  </section>
+  <div class="stage"><canvas id="graph" aria-label="Your harness: the projects it wraps, its parts, and where agents go"><div id="graphText"></div></canvas>
+    <form class="setup" id="setup" hidden>
+      <h2>What is your harness?</h2>
+      <p class="cap">Tick the skills, subagents, hooks and MCP servers that make it up. The wall then draws only these and the projects in the harness folder: anything else you have counts as extra tools, and sessions run outside the folder are left out. What the harness folder itself defines is ticked for you. You can change this any time.</p>
+      <div id="setupBody"></div>
+      <p class="acts"><button class="go" type="submit">Save and show the wall</button><button type="button" id="setupCancel">cancel</button><span id="setupCount"></span><span class="msg" id="setupMsg"></span></p>
+    </form>
+  </div>
+  <aside class="side" id="side"><h2 id="findHead">Findings</h2><div id="findings"><div class="none">No findings yet.</div></div></aside>
+  <div class="bottom">
+    <button class="bar" id="logToggle" title="Collapse or expand (L)"><span class="chev">▾</span><span id="bottomTitle">Activity</span><kbd>L</kbd><span class="last" id="lastLine"></span></button>
+    <div class="feed" id="feed"><div class="empty">Connecting to harnesswatch…</div></div>
+    <div class="table" id="table"></div>
+  </div>
+</div>
+<script>
+'use strict';
+
+const HOUR = 3600e3, ERROR_AIM = 0.033;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = ts => new Date(ts).toLocaleTimeString('en-GB', { hour12: false });
+const day = ts => new Date(ts).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+const when = ts => day(ts) + ' ' + fmt(ts).slice(0, 5);
+const num = n => n.toLocaleString('en-US');
+const plural = (n, w) => `${num(n)} ${w}${n === 1 ? '' : 's'}`;
+const span = ms => ms < 60e3 ? '<1m' : ms < HOUR ? Math.round(ms / 60e3) + 'm' : (ms / HOUR).toFixed(1).replace('.0', '') + 'h';
+const hash = s => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+
+// ---------------- state ----------------
+let head = null;
+let stats = { now: Date.now(), sessions: [] };
+let byId = new Map();
+let mode = 'now', selected = null, filter = null, openKey = null;
+// A node picked on the map: the view then counts only the sessions that used it, so a project
+// shows which parts of the harness its sessions called, and a part shows where it was called.
+let picked = null, focusNode = null;
+// What the owner marked as the harness (part ids); null until chosen. Any other skill, subagent,
+// hook or MCP server then folds into one node, "extra tools". The projects need no asking: those
+// in the harness folder are the harness's, any other folds into "other projects".
+let core = null, rootId = '';
+const EXTRA = 'extra', ELSE = 'elsewhere', PART_ID = /^(skill|agent|hook|mcp):/;
+const inside = id => !!id && id.startsWith('repo:');
+const fold = id => !core || !id ? id : PART_ID.test(id) ? (core.has(id) ? id : EXTRA) : id.startsWith('out:') ? ELSE : id;
+// Once the harness is chosen, a session counts if it ran in the harness folder or touched it.
+const inScope = s => !core || inside(s.project) || Object.keys(s.by || {}).some(inside);
+const findings = new Map();   // rule + title -> {key, rule, title, severity, class, hits: [{session, ts, text, ref}]}
+
+// ---------------- the map: zones of the harness frame ----------------
+// The frame is the harness; projects sit inside it, its parts across its top, the tools at its
+// foot. You stand outside on the left; delivery and the projects it does not cover on the right.
+const ZONES = {
+  you:      { label: 'YOU',                  x: 0,    y: .3,  w: .125, h: .4 },
+  skills:   { label: 'SKILLS · COMMANDS',    x: .135, y: .08, w: .27,  h: .38, part: 1, rule: 'dead.skill' },
+  agents:   { label: 'SUBAGENTS',            x: .41,  y: .08, w: .14,  h: .38, part: 1, rule: 'dead.agent' },
+  hooks:    { label: 'HOOKS',                x: .555, y: .08, w: .135, h: .38, part: 1, rule: 'dead.hook' },
+  mcp:      { label: 'MCP SERVERS',          x: .695, y: .08, w: .13,  h: .38, part: 1, rule: 'dead.mcp' },
+  self:     { label: 'IN NO PROJECT',        x: .15,  y: .48, w: .13,  h: .33 },
+  projects: { label: 'PROJECTS',             x: .29,  y: .48, w: .535, h: .33 },
+  tools:    { label: 'TOOLS',                x: .15,  y: .83, w: .675, h: .16 },
+  ship:     { label: 'VERIFY → SHIP',        x: .85,  y: 0,   w: .15,  h: .5 },
+  outside:  { label: 'OUTSIDE YOUR HARNESS', x: .85,  y: .55, w: .15,  h: .45 },
+};
+// Work in the harness folder itself, in none of its projects (on its rules, skills, notes), has a
+// zone of its own beside them: the card carries the folder's name.
+const FRAME = { x: .14, y: 0, w: .695, h: 1 };
+const titleOf = () => `Your harness · ${harnessName}`;
+const NODES = [], N = {};
+const zoneOf = id => {
+  const p = id.split(':')[0];
+  return { skill: 'skills', agent: 'agents', hook: 'hooks', mcp: 'mcp', repo: 'projects', out: 'outside' }[p]
+    || (['gate', 'git', 'ci'].includes(id) ? 'ship' : id === 'you' ? 'you' : 'tools');
+};
+// The verify gate is part of the harness too: it is what "done" means.
+const isPart = n => ZONES[n.zone].part || n.id === 'gate';
+
+function ensureNode(id, label, zone) {
+  if (!id) return null;
+  if (N[id]) return N[id];
+  zone = ZONES[zone] ? zone : zoneOf(id);
+  const n = { id, label: label || id.split(':').pop(), zone, card: zone === 'projects' || zone === 'outside' || zone === 'self',
+              heat: 0, target: 0, red: 0, fixed: false, shown: true, folded: false, src: '', calls: 0, errors: 0, sessions: 0, inScope: true, px: -100, py: -100, w: 0, h: 0 };
+  NODES.push(n); N[id] = n;
+  layoutPending = true;
+  return n;
+}
+
+// The node an id is drawn as: itself, or the one node its kind folds into.
+function nodeFor(id, label, zone) {
+  const f = fold(id);
+  return f === id ? ensureNode(id, label, zone)
+    : f === EXTRA ? ensureNode(EXTRA, 'extra tools', 'tools') : ensureNode(ELSE, 'other projects', 'outside');
+}
+
+// ---------------- live agents (Now) ----------------
+// A line is the path of an agent: it went from one node to the other. The live view keeps the
+// paths of the last hour, the one just walked glowing; All sessions draws the most-walked ones,
+// the thicker the more often. With a node picked, the lines say "called there" instead.
+const edges = new Map(), agents = new Map(), fx = [];
+const PATHS_SHOWN = 18;
+let paths = [], links = [];
+const PALETTE = ['#3ef0a0', '#ffb547', '#b69cff', '#5ec8ff', '#ff7aa8', '#c6f36b', '#ffd86b', '#7cf7d4', '#ff9d5c'];
+const KCOL = { edit: '#ffb547', read: '#5ec8ff', run: '#b69cff', spawn: '#3ef0a0', act: '#c9d4e0' };
+let clock = Date.now();
+
+function nodePos(n, agentId) {
+  if (!n) return { x: 40, y: 40 };
+  const ang = (hash(agentId) % 360) * Math.PI / 180;
+  return { x: n.px + Math.cos(ang) * (n.w / 2 + 8), y: n.py + Math.sin(ang) * (n.h / 2 + 4) };
+}
+function agentOf(ev) {
+  let a = agents.get(ev.agent);
+  if (!a) {
+    const parent = ev.parent && agents.get(ev.parent);
+    const homeNode = ev.project ? nodeFor(ev.project, ev.plabel, ev.pzone) : N.you;
+    if (layoutPending) layout();
+    const home = parent ? { x: parent.x, y: parent.y } : nodePos(homeNode, ev.agent);
+    a = { id: ev.agent, session: ev.session, name: ev.name, sub: !!ev.sub, color: PALETTE[hash(ev.agent) % PALETTE.length], x: home.x, y: home.y, bx: home.x, by: home.y,
+          vx: 0, vy: 0, tx: home.x, ty: home.y, trail: [], node: homeNode?.id, home: homeNode?.id, last: 0, bubble: null };
+    agents.set(ev.agent, a);
+    if (parent) burst(a.x, a.y, a.color);
+  }
+  a.name = ev.name || a.name;
+  return a;
+}
+function moveAgent(a, n, silent) {
+  const p = nodePos(n, a.id);
+  a.tx = p.x; a.ty = p.y;
+  if (a.node && a.node !== n.id) {
+    const k = a.node + '>' + n.id;
+    const e = edges.get(k) || { a: a.node, b: n.id, count: 0, glow: 0 };
+    e.count++; e.last = a.last; if (!silent) e.glow = 1;
+    edges.set(k, e);
+    // A streak runs the path ahead of the agent: every move between parts reads as one.
+    if (!silent) comet(a.node, n.id);
+  } else if (!silent && a.home && a.home !== n.id) {
+    // The agent stays where it is: the call still streaks in from its project.
+    comet(a.home, n.id);
+  }
+  a.node = n.id;
+}
+function comet(from, to) { if (fx.length < 80) fx.push({ type: 'comet', from, to, t: performance.now() }); }
+function burst(x, y, color, big) { fx.push({ type: 'ring', x, y, color, big, t: performance.now() }); }
+
+// ---------------- activity log (Now) ----------------
+const feed = $('feed');
+let lastActivity = '';
+function addRow(ev, name, html, cls, color) {
+  if (feed.firstChild?.classList?.contains('empty')) feed.innerHTML = '';
+  const row = document.createElement('div');
+  row.className = 'row ' + (cls || '');
+  row.innerHTML = `<time>${fmt(ev.ts)}</time><span class="who" style="color:${color || 'var(--fg)'}"><i></i>${esc(name)}</span>` + html;
+  feed.prepend(row);
+  lastActivity = [...row.children].map(c => c.textContent.trim()).filter(Boolean).join('  ·  ');
+  if (mode === 'now') $('lastLine').textContent = lastActivity;
+  while (feed.children.length > 120) feed.lastChild.remove();
+}
+
+function apply(ev, silent) {
+  clock = Math.max(clock, ev.ts);
+  if (ev.t === 'finding') return addFinding(ev, silent);
+  // Once the harness is chosen, a session it does not apply to stays off the wall.
+  if (core) { const s = byId.get(ev.session); if (s ? !inScope(s) : !inside(ev.project) && !inside(ev.in)) return; }
+  const a = agentOf(ev);
+  a.last = ev.ts;
+  const who = a.sub ? '↳ ' + a.name : a.name;
+  if (ev.t === 'tool') {
+    const n = nodeFor(ev.node, ev.nlabel, ev.nzone) || N.other;
+    if (layoutPending) layout();
+    moveAgent(a, n, silent);
+    if (silent) { a.bx = a.sx = a.tx; a.by = a.sy = a.ty; a.vx = a.vy = 0; a.trail = []; }
+    else { n.liveAt = Date.now(); if (n.tucked) layout(); n.target = Math.min(1.4, n.target + .5); const tx = a.tx, ty = a.ty; setTimeout(() => burst(tx, ty, KCOL[ev.kind]), 550); }
+    addRow(ev, who, `<span class="tool k-${esc(ev.kind)}">${esc(ev.tool)}</span><span class="tgt">${esc(ev.text)}</span><span class="node">${esc(n.label)}</span>`, '', a.color);
+  } else if (ev.t === 'error') {
+    const n = nodeFor(ev.node, ev.nlabel, ev.nzone);
+    if (n && !silent) { n.red = 1; burst(a.x, a.y, '#ff5d73', 1); }
+    addRow(ev, who, `<span class="tool k-err">${esc(ev.err === 'denied' ? 'refused' : ev.err || 'failed')}</span><span class="tgt">${esc(ev.text)}</span><span class="node">${esc(n?.label || '')}</span>`, 'err', a.color);
+  } else if (ev.t === 'hook') {
+    const n = nodeFor(ev.node, ev.nlabel, ev.nzone);
+    if (layoutPending) layout();
+    if (ev.err) {
+      if (n && !silent) { n.red = 1; burst(n.px, n.py, '#ff5d73', 1); }
+      addRow(ev, who, `<span class="tool k-err">hook</span><span class="tgt">${esc(ev.nlabel)} failed or blocked ${esc(ev.text)}</span><span class="node">${esc(n?.label || '')}</span>`, 'err', a.color);
+    } else if (n && !silent) n.target = Math.min(1, n.target + .25);
+  } else if (ev.t === 'say') {
+    if (!silent) a.bubble = { text: ev.text.length > 70 ? ev.text.slice(0, 68) + '…' : ev.text, t: performance.now() };
+    addRow(ev, who, `<span class="tgt">${esc(ev.text)}</span>`, 'say', a.color);
+  } else if (ev.t === 'prompt') {
+    if (!silent && N.you) { N.you.target = 1.2; fx.push({ type: 'shot', x: N.you.px, y: N.you.py, a, t: performance.now() }); }
+    addRow(ev, 'you → ' + a.name, `<span class="tgt">${esc(ev.text)}</span>`, 'prompt', a.color);
+  } else if (ev.t === 'compact') {
+    addRow(ev, who, `<span class="tgt">context compacted</span>`, 'compact', a.color);
+  }
+}
+
+// ---------------- findings ----------------
+function addFinding(ev, silent) {
+  const key = ev.rule + ' :: ' + ev.title;
+  const f = findings.get(key) || { key, rule: ev.rule, title: ev.title, severity: ev.severity, class: ev.class, hits: [] };
+  f.hits.push({ session: ev.session, ts: ev.ts, text: ev.text, ref: ev.ref, first: f.hits.length ? 0 : Math.max(0, (ev.count || 1) - 1) });
+  findings.set(key, f);
+  const a = agents.get(ev.agent);
+  if (a && !silent) { burst(a.x, a.y, ev.severity === 'warn' ? '#ff5d73' : '#ffb547', 1); const n = N[a.node]; if (n) n.red = 1; }
+  if (!silent && (!byId.has(ev.session) || inScope(byId.get(ev.session)))) {
+    const name = a ? a.name : byId.get(ev.session)?.name || ev.session.slice(0, 8);
+    addRow(ev, name, `<span class="tool ${ev.severity === 'warn' ? 'k-err' : 'k-note'}">${esc(ev.severity)}</span><span class="tgt">${esc(ev.title)}</span><span class="node">${esc(ev.rule)}</span>`, 'finding ' + ev.severity, a?.color);
+    refresh();
+  }
+}
+
+// ---------------- scope: what the header, the checks and the map count ----------------
+const isProject = id => /^(repo|out):/.test(id);
+// A picked project keeps the sessions that worked in it; a picked part, those that called it.
+const usedBy = (s, id) => isProject(id) ? s.project === id || !!s.by?.[id] : !!s.nodes[id];
+// What the pick is, while it rules the map: a session picked in the table shows itself whole.
+const pickKind = () => !picked || selected ? null : isProject(picked) ? 'project' : 'part';
+// The sessions of the tab, narrowed to those that used the picked node.
+// Every session the harness applies to; all of them until the owner has said where that is.
+const known = () => stats.sessions.filter(inScope);
+function pool() {
+  const list = mode === 'now' ? known().filter(s => Date.now() - s.last < HOUR) : known();
+  return picked ? list.filter(s => usedBy(s, picked)) : list;
+}
+function scopeSessions() {
+  return selected && byId.has(selected) ? [byId.get(selected)] : pool();
+}
+
+function aggregate(list) {
+  const g = { calls: 0, prompts: 0, failed: 0, denied: 0, there: 0, nodes: new Map(), moves: new Map(), projects: new Set(), harnesses: new Set(), live: 0, ids: new Set(list.map(s => s.id)) };
+  for (const s of list) {
+    g.calls += s.calls; g.prompts += s.prompts;
+    for (const [k, v] of Object.entries(s.errors)) { g.failed += v; if (k === 'denied') g.denied += v; }
+    g.projects.add(s.project); g.harnesses.add(s.harness);
+    if (Date.now() - s.last < 5 * 60e3) g.live++;
+    const touch = (id, c, e) => {
+      const n = g.nodes.get(id) || { calls: 0, errors: 0, sessions: new Set() };
+      n.calls += c; n.errors += e; n.sessions.add(s.id); g.nodes.set(id, n);
+    };
+    const kind = pickKind();
+    if (kind === 'project') {
+      // Only what was called while the agent worked in that project.
+      touch(picked, 0, 0);
+      for (const [id, [c, e]] of Object.entries(s.by?.[picked] || {})) { touch(fold(id), c, e); if (id !== 'you') g.there += c; }
+    } else if (kind === 'part') {
+      // The part, and each project it was called in with the calls made there.
+      const own = s.nodes[picked] || [0, 0];
+      touch(picked, own[0], own[1]); g.there += own[0];
+      for (const [p, m] of Object.entries(s.by || {})) if (m[picked]) touch(fold(p), m[picked][0], m[picked][1]);
+    } else {
+      touch(fold(s.project), 0, 0);
+      for (const [id, [c, e]] of Object.entries(s.nodes)) touch(fold(id), c, e);
+    }
+    for (const [a, b, n] of s.moves || []) {
+      const x = fold(a), y = fold(b);
+      if (x !== y) g.moves.set(x + '>' + y, (g.moves.get(x + '>' + y) || 0) + n);
+    }
+  }
+  return g;
+}
+
+// One hour is a small sample. In the live view an error or a loop seen once or twice is a note
+// to review; it takes this many repeats, or two sessions, to make the headline. A broken rule
+// counts from the first time, and so does everything in a window of days.
+const LIVE_MIN = 5, LIVE_MIN_FAILED = 5, MIN_FAILED = 3;
+const isLive = () => mode === 'now' && !selected && !picked;
+const overAim = g => g.calls >= 20 && g.failed >= (isLive() ? LIVE_MIN_FAILED : MIN_FAILED) && g.failed / g.calls > ERROR_AIM;
+
+// How much a finding weighs: the sessions it touched count more than its repeats in one.
+const weight = (sessions, n) => sessions * 5 + Math.min(n, 20);
+
+function scopedFindings(g) {
+  const out = [];
+  for (const f of findings.values()) {
+    const hits = f.hits.filter(h => g.ids.has(h.session));
+    if (!hits.length) continue;
+    const sessions = new Set(hits.map(h => h.session));
+    // A group is first sent when it reaches its rule's threshold: the hits before that count too.
+    const n = hits.length + hits[0].first;
+    const sev = f.severity === 'warn' && (!isLive() || f.class === 'rules' || n >= LIVE_MIN || sessions.size > 1) ? 'warn' : 'note';
+    out.push({ ...f, hits, n, sessions, sev, last: Math.max(...hits.map(h => h.ts)), score: weight(sessions.size, n) });
+  }
+  // Confirmed trouble first, the widest first within it.
+  return out.sort((a, b) => (b.sev === 'warn') - (a.sev === 'warn') || b.score - a.score || b.last - a.last);
+}
+
+const HARNESS_NAMES = { 'claude-code': 'Claude Code', codex: 'Codex CLI', gemini: 'Gemini CLI', kimi: 'Kimi CLI', opencode: 'OpenCode', jsonl: 'JSONL' };
+
+// Red is for what is confirmed: a rule of severity warn broken, or more calls failing than the
+// aim allows. Anything else is a note to read when there is time.
+function checkFor(cls, fl, okText) {
+  const list = fl.filter(f => f.class === cls);
+  if (!list.length) return { state: 'ok', ans: okText };
+  const warn = list.filter(f => f.sev === 'warn'), shown = warn.length ? warn : list;
+  const times = shown.reduce((s, f) => s + f.n, 0), sess = new Set(shown.flatMap(f => [...f.sessions])).size;
+  return { state: warn.length ? 'bad' : 'fyi',
+           ans: `${plural(times, 'time')} in ${plural(sess, 'session')}` + (warn.length ? '' : ', to review') + ` · ${shown[0].title}` };
+}
+
+const failedOf = s => Object.values(s.errors).reduce((a, b) => a + b, 0);
+const lowerFirst = t => t && /^[A-Z][a-z ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+
+// Everything confirmed wrong in the view, the widest first: the statement names the first.
+function problems(list, g, fl) {
+  const out = [], byRule = new Map();
+  for (const f of fl) {
+    if (f.sev !== 'warn') continue;
+    const r = byRule.get(f.rule) || { rule: f.rule, n: 0, sessions: new Set(), top: f, cls: f.class };
+    r.n += f.n; f.sessions.forEach(x => r.sessions.add(x)); if (f.n > r.top.n) r.top = f;
+    byRule.set(f.rule, r);
+  }
+  for (const r of byRule.values()) {
+    out.push({ title: head.ruleInfo?.[r.rule]?.what || r.top.title, detail: `${plural(r.n, 'time')} in ${plural(r.sessions.size, 'session')}`,
+               score: weight(r.sessions.size, r.n), open: r.top.key, cls: r.cls });
+  }
+  const rate = g.calls ? g.failed / g.calls : 0;
+  if (overAim(g)) {
+    const over = list.filter(s => s.calls >= 10 && failedOf(s) / s.calls > ERROR_AIM).length;
+    let worst = null;
+    for (const [id, v] of g.nodes) if (v.errors && (!worst || v.errors > worst.v.errors)) worst = { id, v };
+    const pct = (rate * 100).toFixed(1) === (ERROR_AIM * 100).toFixed(1) ? (rate * 100).toFixed(2) : (rate * 100).toFixed(1);
+    out.push({ title: `${pct}% of tool calls fail, the aim is under ${(ERROR_AIM * 100).toFixed(1)}%`,
+               detail: `${plural(g.failed, 'failed call')} in ${plural(over, 'session')} over the aim` + (worst ? ` · most on ${N[worst.id]?.label || worst.id}: ${num(worst.v.errors)} of ${num(worst.v.calls)}` : ''),
+               score: weight(over, g.failed), cls: 'errors', open: fl.find(f => f.class === 'errors')?.key });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+function refresh() {
+  const list = scopeSessions(), g = aggregate(list), fl = scopedFindings(g);
+  for (const s of list) nodeFor(s.project, s.plabel, s.pzone);
+  for (const id of g.nodes.keys()) nodeFor(id);
+  for (const n of NODES) {
+    const v = g.nodes.get(n.id);
+    n.calls = v?.calls || 0; n.errors = v?.errors || 0; n.sessions = v?.sessions.size || 0;
+    n.inScope = !(selected || picked) || !!v;
+    // What the harness defines always shows; anything else only while the view counts it.
+    n.shown = (n.fixed || !!v || n.id === 'other') && fold(n.id) === n.id;
+  }
+  // The counts stand inside the nodes, so the nodes are sized again.
+  layout();
+  links = !pickKind() || !N[picked]?.shown ? [] : NODES
+    .filter(n => n.shown && n.id !== picked && n.id !== 'you' && n.calls > 0)
+    .map(n => ({ to: n.id, n: n.calls }));
+  // The paths agents took in the view, the most-walked first. A pair walked both ways is one line.
+  const pairs = new Map();
+  for (const [k, n] of g.moves) {
+    const [a, b] = k.split('>');
+    if (!N[a]?.shown || !N[b]?.shown) continue;
+    const key = a < b ? k : b + '>' + a;
+    const e = pairs.get(key) || { a: a < b ? a : b, b: a < b ? b : a, n: 0 };
+    e.n += n; pairs.set(key, e);
+  }
+  paths = [...pairs.values()].sort((x, y) => y.n - x.n).slice(0, PATHS_SHOWN);
+  // Once chosen, the harness is its marked parts: an extra tool nobody called is not a gap.
+  const parts = NODES.filter(n => isPart(n) && fold(n.id) === n.id), used = parts.filter(n => n.calls), unused = parts.filter(n => !n.calls);
+  const rate = g.calls ? g.failed / g.calls : 0;
+  const repeat = fl.filter(f => f.class === 'errors');
+  const checks = {
+    rules: checkFor('rules', fl, 'Yes, no rule broken'),
+    errors: !g.calls ? { state: 'none', ans: 'No tool calls yet' } : {
+      state: overAim(g) ? 'bad' : repeat.length || rate > ERROR_AIM ? 'fyi' : 'ok',
+      ans: `${(rate * 100).toFixed(1)}% of ${num(g.calls)} calls failed` + (g.denied ? ` · ${num(g.denied)} refused by you or a rule` : '') + (repeat.length ? ` · ${plural(repeat.length, 'repeated error')}` : ''),
+    },
+    loops: checkFor('loops', fl, 'Yes, no loops or idle runs'),
+    use: mode === 'now' && !selected
+      ? { state: 'none', ans: used.length ? `In use now: ${used.map(n => n.label).slice(0, 4).join(', ')}` : 'No part used this hour' }
+      : { state: unused.length ? 'fyi' : 'ok',
+          ans: `${used.length} of ${parts.length} parts used` + (unused.length ? ` · not used: ${unused.slice(0, 3).map(n => n.label).join(', ')}${unused.length > 3 ? '…' : ''}` : '') },
+  };
+  // A sign of its own for each state: the colour alone does not carry it.
+  const MARK = { ok: '✓', bad: '✕', fyi: 'i', none: '·' };
+  const SAY = { ok: 'fine', bad: 'needs a fix', fyi: 'to review', none: '' };
+  for (const el of document.querySelectorAll('.check')) {
+    const c = checks[el.dataset.q];
+    el.className = 'check ' + c.state + (filter === el.dataset.q ? ' on' : '');
+    el.setAttribute('aria-pressed', String(filter === el.dataset.q));
+    el.querySelector('.mark').textContent = MARK[c.state];
+    el.querySelector('.mark').title = SAY[c.state];
+    el.querySelector('.ans').textContent = c.ans;
+    el.querySelector('.ans').title = c.ans;
+  }
+
+  const current = known().filter(s => Date.now() - s.last < HOUR).length;
+  $('tabNow').textContent = current > 1 ? `Current sessions · ${current}` : 'Current session';
+
+  // The statement answers the question the page is for: does the harness work? When it does
+  // not, it names the one thing to fix first.
+  const probs = head ? problems(list, g, fl) : [], top = probs[0];
+  const notes = fl.filter(f => f.sev !== 'warn').length;
+  const win = head ? `the last ${head.since}` : 'the window';
+  $('statement').textContent = !head ? 'Reading your sessions…'
+    : !list.length ? (mode === 'now' ? 'No agent is working right now.' : `No sessions in ${win}.`)
+    : top ? `Fix first: ${lowerFirst(top.title)}.`
+    : selected ? 'This session went by your harness.' : 'Your harness is working.';
+  $('lead').innerHTML = !head || !list.length ? '' : top
+    ? esc(top.detail) + ` · <button id="howFix">how to fix</button>` + (probs.length > 1 ? ` · ${plural(probs.length - 1, 'more problem')} after it` : '') + (notes ? ` · ${num(notes)} more to review` : '')
+    : notes ? `${plural(notes, 'finding')} to review, nothing confirmed wrong.` : '';
+  $('howFix')?.addEventListener('click', () => { filter = top.cls; openKey = top.open || null; refresh(); $('side').scrollTop = 0; document.querySelector('.fnd.open')?.scrollIntoView({ block: 'start' }); });
+  const harnesses = [...g.harnesses].map(h => HARNESS_NAMES[h] || h).join(', ');
+  const s0 = selected && byId.get(selected);
+  // What the wall is drawn from, and the way back to that choice.
+  const left = stats.sessions.length - known().length;
+  const chosen = !head ? '' : ` · <button id="openSetup">${core ? `your harness: ${plural(core.size, 'part')}` : 'choose your harness'}</button>` + (left ? ` · ${plural(left, 'session')} outside its folder left out` : '');
+  $('scope').innerHTML = !head ? '' : s0
+    ? `Session ${esc(s0.name)} · ${esc(when(s0.first))}–${esc(fmt(s0.last).slice(0, 5))} · ${plural(s0.prompts, 'prompt')} · ${plural(s0.calls, 'tool call')}${s0.subagents ? ' · ' + plural(s0.subagents, 'subagent') : ''} · <button id="clearSel">all sessions</button>`
+    : picked && N[picked]
+      ? (() => {
+          const all = num(mode === 'now' ? known().filter(s => Date.now() - s.last < HOUR).length : known().length);
+          const label = `<b>${esc(N[picked].label)}</b>`, clear = `<button id="clearPick">show all</button>`;
+          const places = [...g.nodes.keys()].filter(id => isProject(id)).length;
+          return isProject(picked)
+            ? `Only what was called while working in ${label} · ${plural(g.there, 'call')} · ${plural(list.length, 'session')} of ${all} · the findings are those sessions' · ${clear}`
+            : `Where ${label} was called: ${plural(g.there, 'call')} in ${plural(places, 'place')} · ${plural(list.length, 'session')} of ${all} · the findings are those sessions' · ${clear}`;
+        })()
+    : mode === 'now'
+      ? `Last hour · ${plural(list.length, 'session')} (${num(g.live)} live) · ${plural(g.calls, 'tool call')}${harnesses ? ' · ' + esc(harnesses) : ''} · ${plural(known().length, 'session')} in ${esc(win)}${chosen}`
+      : `${esc(win[0].toUpperCase() + win.slice(1))} · ${plural(list.length, 'session')} analysed across ${plural([...g.nodes.keys()].filter(id => isProject(id) && N[id]?.zone !== 'self').length, 'project')} · ${plural(g.calls, 'tool call')}${harnesses ? ' · ' + esc(harnesses) : ''} · <button id="openList">look at one session</button>${chosen}`;
+  $('openSetup')?.addEventListener('click', openSetup);
+  $('clearSel')?.addEventListener('click', () => select(null));
+  $('clearPick')?.addEventListener('click', () => pick(null));
+  $('openList')?.addEventListener('click', () => { setCollapsed(false); $('table').querySelector('tr[data-id]')?.focus(); });
+
+  renderFindings(fl, unused);
+  if (mode === 'past') renderTable(fl);
+  $('bottomTitle').textContent = mode === 'past' ? `Sessions · ${num(pool().length)}` : 'Activity';
+  $('lastLine').textContent = mode === 'past' ? (selected ? 'one session shown · Esc shows all' : 'open to look at one session') : lastActivity;
+
+  // The map again as text, for a reader who cannot see the canvas.
+  setHtml($('graphText'), Object.entries(ZONES).map(([k, z]) => {
+    const ns = NODES.filter(n => n.zone === k && n.shown);
+    return !ns.length ? '' : `<h3>${esc(z.label)}</h3><ul>` + ns.map(n =>
+      `<li><button data-node="${esc(n.id)}" aria-pressed="${n.id === picked}">${esc(n.label)}</button>: ${n.card ? plural(n.sessions, 'session') + ', ' : ''}${n.calls ? plural(n.calls, 'call') : isPart(n) ? (isLive() ? 'idle this hour' : 'not used') : 'no calls'}${n.errors ? `, ${num(n.errors)} failed` : ''}</li>`).join('') + '</ul>';
+  }).join(''));
+}
+
+// Written only when it changed, so an open card keeps its scroll and a selection in it.
+function setHtml(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; return true; } return false; }
+
+function card(key, sev, title, meta, body) {
+  const open = openKey === key;
+  return `<div class="fnd ${sev}${open ? ' open' : ''}"><button class="fh" data-key="${esc(key)}" aria-expanded="${open}">` +
+    `<span class="sev" title="${sev === 'warn' ? 'needs a fix' : 'to review'}">${sev === 'warn' ? '✕' : 'i'}</span><b>${esc(title)}</b><span class="chev">›</span><span class="meta">${meta}</span></button>` +
+    (open ? `<div class="fb">${body}</div>` : '') + '</div>';
+}
+const advice = info => (info?.why ? `<h3>Why it matters</h3><p>${esc(info.why)}</p>` : '') + (info?.fix ? `<h3>What to change</h3><p>${esc(info.fix)}</p>` : '');
+
+function renderFindings(fl, unused) {
+  const labels = { rules: 'Rule violations', errors: 'Errors and refusals', loops: 'Loops and idle work', use: isLive() ? 'Harness parts idle this hour' : 'Harness parts nobody used' };
+  const where = selected ? 'in this session' : picked ? 'in these sessions' : mode === 'now' ? 'in the last hour' : 'in this window';
+  let headHtml, html;
+  if (filter === 'use') {
+    headHtml = `${labels.use} · ${unused.length} <button id="clearFilter">show all</button>`;
+    html = unused.length ? unused.map(n => {
+      const kind = ZONES[n.zone].label.toLowerCase(), info = head.ruleInfo?.[ZONES[n.zone].rule];
+      return card('use :: ' + n.id, 'note', n.label, `${esc(kind)} · no call ${where}`,
+        (n.src ? `<h3>Defined in</h3><code>${esc(n.src)}</code>` : '') +
+        (isLive() ? `<p>An hour without a call says little. <b>All sessions</b> shows whether it was used in the last ${esc(head.since)}.</p>` : info ? advice(info) : `<h3>Why it matters</h3><p>No verify command ran ${where}: work was handed back unchecked, or your command is not in the list.</p><h3>What to change</h3><p>Name the verify command in the instructions; set <code style="display:inline">builtin.verify</code> in harnesswatch.toml if yours is not detected.</p>`));
+    }).join('') : '<div class="none">Every part of your harness was used.</div>';
+  } else {
+    const list = filter ? fl.filter(f => f.class === filter) : fl;
+    headHtml = (filter ? labels[filter] : 'Findings') + ` · ${list.length}` + (filter ? ' <button id="clearFilter">show all</button>' : '');
+    html = list.length ? list.slice(0, 80).map(f => {
+      const seen = [...f.sessions].slice(0, 6).map(id => `<button class="sess" data-id="${esc(id)}">${esc(byId.get(id)?.name || id.slice(0, 8))}</button>`).join(', ');
+      const proof = f.hits.slice(-3).reverse().map(h =>
+        `<li><time>${esc(when(h.ts))}</time><button class="sess" data-id="${esc(h.session)}">${esc(byId.get(h.session)?.name || h.session.slice(0, 8))}</button>` +
+        (h.text ? `<code>${esc(h.text)}</code>` : '') + (h.ref ? `<code class="ref" title="the line of the session log">${esc(h.ref)}</code>` : '') + '</li>').join('');
+      return card(f.key, f.sev, f.title, `${f.n}× · ${plural(f.sessions.size, 'session')} · last ${esc(when(f.last))}`,
+        advice(head.ruleInfo?.[f.rule]) + `<h3>Where it happened${f.n > 3 ? ', the last 3 of ' + f.n : ''}</h3><ul>${proof}</ul>` +
+        (f.sessions.size > 1 ? `<h3>Sessions</h3><p>${seen}${f.sessions.size > 6 ? ` and ${f.sessions.size - 6} more` : ''}</p>` : '') +
+        `<h3>Rule</h3><code>${esc(f.rule)}</code>`);
+    }).join('') : `<div class="none">${filter ? 'Nothing of this kind' : 'No findings'} ${where}.</div>`;
+  }
+  $('findHead').innerHTML = headHtml;
+  $('clearFilter')?.addEventListener('click', () => { filter = null; refresh(); });
+  setHtml($('findings'), html);
+}
+$('findings').addEventListener('click', e => {
+  const sess = e.target.closest('.sess');
+  if (sess) { if (mode !== 'past') setMode('past'); select(sess.dataset.id); return; }
+  const h = e.target.closest('.fh');
+  if (h) { openKey = openKey === h.dataset.key ? null : h.dataset.key; refresh(); }
+});
+
+// ---------------- all sessions: the table ----------------
+function renderTable(fl) {
+  const box = $('table');
+  const rows = pool();
+  if (!rows.length) { setHtml(box, '<div class="empty">No sessions in this window.</div>'); return; }
+  setHtml(box, `<table><thead><tr><th>Started</th><th>Session</th><th>Harness</th><th class="n">Length</th><th class="n">Prompts</th><th class="n">Tool calls</th><th class="n">Failed</th><th class="n">Findings</th></tr></thead><tbody>` +
+    rows.map(s => {
+      const failed = Object.values(s.errors).reduce((a, b) => a + b, 0);
+      const fn = fl.filter(f => f.sessions.has(s.id)).length;
+      const bad = s.calls && failed / s.calls > ERROR_AIM;
+      return `<tr data-id="${esc(s.id)}" tabindex="0" class="${s.id === selected ? 'sel' : ''}"><td class="t">${esc(when(s.first))}</td><td>${esc(s.name)}${s.pzone === 'outside' ? ' <span style="color:var(--mid)">· outside</span>' : ''}</td><td>${esc(HARNESS_NAMES[s.harness] || s.harness)}</td>` +
+        `<td class="n">${span(s.last - s.first)}</td><td class="n">${num(s.prompts)}</td><td class="n">${num(s.calls)}</td><td class="n${bad ? ' bad' : ''}">${failed ? num(failed) : '–'}</td><td class="n">${fn ? num(fn) : '–'}</td></tr>`;
+    }).join('') + '</tbody></table>');
+}
+$('table').addEventListener('click', e => { const tr = e.target.closest('tr[data-id]'); if (tr) select(tr.dataset.id === selected ? null : tr.dataset.id); });
+$('table').addEventListener('keydown', e => { const tr = e.target.closest('tr[data-id]'); if (tr && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(tr.dataset.id === selected ? null : tr.dataset.id); } });
+
+// The view lives in the address (#all, #all:<session>), so a reload or a bookmark keeps it.
+function saveView() {
+  try { history.replaceState(null, '', mode === 'past' ? '#all' + (selected ? ':' + encodeURIComponent(selected) : '') : location.pathname + location.search); } catch {}
+}
+function showMode() {
+  $('app').dataset.mode = mode;
+  for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
+}
+function select(id) { selected = id; fx.length = 0; saveView(); refresh(); }
+function pick(id) { picked = id === picked ? null : id; selected = null; fx.length = 0; saveView(); refresh(); }
+function setMode(m) {
+  mode = m; selected = null; picked = null; openKey = null; fx.length = 0;
+  showMode(); saveView(); refresh();
+}
+for (const b of document.querySelectorAll('.seg button')) b.onclick = () => setMode(b.dataset.mode);
+for (const el of document.querySelectorAll('.check')) el.onclick = () => { filter = filter === el.dataset.q ? null : el.dataset.q; refresh(); $('side').scrollTop = 0; };
+
+// ---------------- stream ----------------
+const badge = $('badge'), badgeText = $('badgeText');
+function setBadge(off, text) { badge.className = 'badge' + (off ? ' off' : ''); badgeText.textContent = text; }
+const liveQueue = [];
+let nextAt = 0;
+(function pump() {
+  const now = performance.now();
+  // Paced so a burst reads as motion; a long queue drains at once so the wall never lags.
+  while (liveQueue.length > 40) apply(liveQueue.shift());
+  if (liveQueue.length && now >= nextAt) { apply(liveQueue.shift()); nextAt = now + Math.max(90, 600 / (1 + liveQueue.length)); }
+  requestAnimationFrame(pump);
+})();
+
+function setStats(s) {
+  if (!s) return;
+  stats = s; byId = new Map(s.sessions.map(x => [x.id, x]));
+  // A session from an old address that this window no longer holds.
+  if (selected && !byId.has(selected)) { selected = null; saveView(); }
+  refresh();
+}
+
+function emptyState() {
+  if (feed.children.length || !head) return;
+  feed.innerHTML = `<div class="empty">Waiting for agent activity.<br>Watching <b>${esc(head.root)}</b>, sessions since the last ${esc(head.since)}.<br>
+    Start an agent session in <b>${esc(head.harnessDir)}</b> and its calls appear here within two seconds.</div>`;
+}
+
+let es = null;
+function connect() {
+  es?.close();
+  es = new EventSource('/events');
+  es.addEventListener('init', e => {
+    head = JSON.parse(e.data);
+    agents.clear(); edges.clear(); fx.length = 0; liveQueue.length = 0; findings.clear(); feed.innerHTML = '';
+    NODES.length = 0; for (const k of Object.keys(N)) delete N[k];
+    const name = head.harnessDir.split(/[\\/]/).filter(Boolean).pop() || head.harnessDir;
+    harnessName = name;
+    $('title').textContent = 'harnesswatch · ' + name;
+    document.title = 'harnesswatch · ' + name;
+    try { localStorage.setItem('harnesswatch-name', name); } catch {}
+    rootId = head.nodes.find(n => n.zone === 'self')?.id || 'repo:' + name;
+    core = head.core ? new Set(head.core) : null;
+    // Before the backlog: an event is folded and counted by the choice. The summary of sessions
+    // too, so an event knows whether its session counts.
+    stats = head.stats || { now: Date.now(), sessions: [] };
+    byId = new Map(stats.sessions.map(x => [x.id, x]));
+    for (const n of head.nodes) { const node = ensureNode(n.id, n.label, n.zone); node.fixed = true; node.src = n.src || ''; node.own = !!n.own; }
+    layout();
+    for (const f of head.findings || []) addFinding(f, true);
+    for (const ev of head.backlog) apply(ev, true);
+    fx.length = 0;
+    clock = Date.now();
+    setStats(stats);
+    emptyState();
+    setBadge(false, 'live');
+    // Asked once, on the first open: until then nothing says what the harness is.
+    if (!core && !setupSeen) openSetup(); else if (core) closeSetup();
+  });
+  es.onmessage = e => {
+    const ev = JSON.parse(e.data);
+    // The choice changed, here or in another tab: everything is counted again from the start.
+    if (ev.t === 'harness') return connect();
+    if (ev.t === 'stats') setStats(ev); else liveQueue.push(ev);
+  };
+  es.onopen = () => setBadge(false, 'live');
+  es.onerror = () => setBadge(true, 'offline');
+}
+
+// ---------------- layout ----------------
+const cv = $('graph'), ctx = cv.getContext('2d');
+let W = 0, H = 0, DPR = 1, layoutPending = false, harnessName = 'harness';
+let C = {};
+function readColors() {
+  const cs = getComputedStyle(document.documentElement), v = k => cs.getPropertyValue(k).trim();
+  C = { bg: v('--bg'), fg: v('--fg'), text: v('--text'), mid: v('--mid'), line: v('--line'), bad: v('--bad'), look: v('--look'),
+        sans: getComputedStyle(document.body).fontFamily, mono: cs.getPropertyValue('--mono').trim() };
+}
+
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', readColors);
+
+function zoneRect(z) { return { x: z.x * W, y: z.y * H, w: z.w * W, h: z.h * H }; }
+
+// A label is never set smaller than this: a zone that cannot hold all its nodes folds the least
+// used into the chip instead of shrinking everything.
+const MIN_SIZE = 11, MAX_SIZE = 13;
+
+function measure(n, size, maxW) {
+  n.size = size;
+  ctx.font = `500 ${size}px ${C.sans}`;
+  const lw = ctx.measureText(n.label).width, small = Math.max(10, size - 2);
+  n.err = n.errors ? `${num(n.errors)}✕` : '';
+  ctx.font = `${small}px ${C.mono}`;
+  if (n.card) {
+    // With a part picked, a project says how often the part was called in it.
+    n.sub = !n.sessions ? 'no sessions' : pickKind() === 'part' ? plural(n.calls, 'call') : plural(n.sessions, 'session');
+    n.sw = ctx.measureText(n.sub).width; n.ew = n.err ? ctx.measureText(' · ' + n.err).width : 0;
+    n.w = Math.max(lw, n.sw + n.ew) + size * 1.8; n.h = size * 3.4;
+  } else {
+    n.cnt = n.calls ? num(n.calls) : '';
+    n.lw = lw; n.cw = n.cnt ? ctx.measureText(n.cnt).width + size * .6 : 0; n.ew = n.err ? ctx.measureText(n.err).width + size * .6 : 0;
+    n.w = lw + n.cw + n.ew + size * 1.5; n.h = size * 2.1;
+  }
+  if (n.w > maxW) { n.w = maxW; n.lw = Math.max(20, maxW - (n.cw || 0) - (n.ew || 0) - size * 1.5); }
+}
+
+function flow(items, r, size) {
+  const gap = size * .8, pad = 30, maxW = r.w - 12;
+  const rows = [[]];
+  let x = 0;
+  for (const n of items) {
+    measure(n, size, maxW);
+    if (x + n.w > maxW && rows[rows.length - 1].length) { rows.push([]); x = 0; }
+    rows[rows.length - 1].push(n); x += n.w + gap;
+  }
+  const rh = rows.map(row => Math.max(0, ...row.map(n => n.h)) + gap * .7);
+  const total = rh.reduce((a, b) => a + b, 0);
+  return { rows, rh, total, gap, pad, fits: total + pad <= r.h };
+}
+
+// The four kinds of harness parts share the frame's width by what each holds, so a harness with
+// many skills and one subagent does not leave half the row empty.
+const PART_ZONES = ['skills', 'agents', 'hooks', 'mcp'];
+function sizeParts() {
+  const gap = .006 * W, x0 = (FRAME.x + .01) * W, avail = (FRAME.w - .02) * W - gap * (PART_ZONES.length - 1);
+  const need = PART_ZONES.map(k => {
+    let sum = 0, widest = 0;
+    for (const n of NODES) if (n.zone === k && n.shown && !n.tucked) { measure(n, 12, 1e9); sum += n.w + 10; widest = Math.max(widest, n.w); }
+    if (NODES.some(n => n.zone === k && n.tucked)) { sum += 110; widest = Math.max(widest, 100); }
+    ctx.font = `10px ${C.mono}`;
+    const min = Math.max(widest + 16, ctx.measureText(ZONES[k].label).width + 24);
+    return { k, min, share: Math.max(sum, min) };
+  });
+  // Each zone first gets what its widest node needs, then the rest is shared by how much it holds.
+  const mins = need.reduce((s, n) => s + n.min, 0), total = need.reduce((s, n) => s + n.share, 0);
+  const widths = need.map(n => mins >= avail ? n.min * avail / mins : n.min + (avail - mins) * n.share / total);
+  let x = x0;
+  need.forEach((n, i) => { ZONES[n.k].x = x / W; ZONES[n.k].w = widths[i] / W; x += widths[i] + gap; });
+}
+
+// The map shows what was used or failed. What the view never touched (parts nobody called,
+// projects with no session) is tucked into one chip a zone, "+6 not used": the names are in the
+// list the chip opens. One such node alone stays, a chip would say less than its name.
+const TUCK = { skills: 1, agents: 1, hooks: 1, mcp: 1, projects: 1, outside: 1 };
+const idleNode = n => !n.calls && !n.sessions && !n.errors && Date.now() - (n.liveAt || 0) > 10e3;
+function chip(key, folded) {
+  const idle = folded.filter(idleNode).length, word = ZONES[key].part ? (isLive() ? 'idle' : 'not used') : 'no sessions';
+  const label = idle === folded.length ? `+${idle} ${word}` : `+${folded.length} more` + (idle ? ` · ${idle} ${word}` : '');
+  return { more: true, label, calls: 0, errors: 0, sessions: 0, mixed: idle < folded.length, idle, zone: key };
+}
+
+function layout() {
+  layoutPending = false;
+  if (W < 50) return;
+  for (const key of Object.keys(ZONES)) {
+    const idle = NODES.filter(n => n.zone === key && n.shown && idleNode(n));
+    for (const n of NODES) if (n.zone === key) n.tucked = !!TUCK[key] && idle.length > 1 && idle.includes(n);
+  }
+  sizeParts();
+  for (const [key, z] of Object.entries(ZONES)) {
+    const r = zoneRect(z), all = NODES.filter(n => n.zone === key && n.shown);
+    for (const n of all) n.folded = n.tucked;
+    // In a window of days the busiest part comes first, so what gets folded is the least used.
+    // The live view keeps its order: counts change by the second and nodes must not swap.
+    let list = all.filter(n => !n.folded), f = null;
+    if (z.part && !isLive()) list.sort((a, b) => b.calls - a.calls);
+    z.more = list.length < all.length ? chip(key, all.filter(n => n.folded)) : null;
+    for (;;) {
+      const items = z.more ? list.concat(z.more) : list;
+      for (let size = MAX_SIZE; size >= MIN_SIZE && !(f && f.fits); size--) f = flow(items, r, size);
+      if (f.fits || list.length <= 1) break;
+      // Fold one more: the last one, the least used.
+      list.pop().folded = true;
+      z.more = chip(key, all.filter(n => n.folded));
+      f = null;
+    }
+    let y = r.y + f.pad + Math.max(0, (r.h - f.pad - f.total) / 2);
+    f.rows.forEach((row, i) => {
+      const tw = row.reduce((s, n) => s + n.w, 0) + f.gap * (row.length - 1);
+      let x = r.x + (r.w - tw) / 2;
+      for (const n of row) { n.px = x + n.w / 2; n.py = y + f.rh[i] / 2; x += n.w + f.gap; }
+      y += f.rh[i];
+    });
+    // An agent that goes to a folded node flies to the fold.
+    if (z.more) for (const n of all) if (n.folded) { n.px = z.more.px; n.py = z.more.py; n.w = z.more.w; n.h = z.more.h; }
+  }
+  for (const a of agents.values()) { const n = a.node && N[a.node]; if (n) { const p = nodePos(n, a.id); a.tx = p.x; a.ty = p.y; } }
+}
+
+function resize() {
+  const r = cv.getBoundingClientRect();
+  if (Math.round(r.width) === Math.round(W) && Math.round(r.height) === Math.round(H) && DPR === (devicePixelRatio || 1)) return;
+  DPR = devicePixelRatio || 1; W = r.width; H = r.height;
+  if (W < 50 || H < 50) return;
+  cv.width = W * DPR; cv.height = H * DPR;
+  layout();
+}
+addEventListener('resize', resize);
+// A chip of unused parts opens their list in the side panel.
+const chipAt = e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  return Object.values(ZONES).some(z => z.part && z.more && z.more.idle && Math.abs(x - z.more.px) <= z.more.w / 2 && Math.abs(y - z.more.py) <= z.more.h / 2);
+};
+// A node somebody used can be picked; "prompts" cannot, every session has them.
+const canPick = n => n.id !== 'you' && n.id !== EXTRA && n.id !== ELSE && n.shown && !n.folded && (n.calls > 0 || n.sessions > 0 || n.id === picked);
+const nodeAt = e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  return NODES.find(n => canPick(n) && Math.abs(x - n.px) <= n.w / 2 && Math.abs(y - n.py) <= n.h / 2);
+};
+cv.addEventListener('mousemove', e => { cv.style.cursor = chipAt(e) || nodeAt(e) ? 'pointer' : ''; });
+cv.addEventListener('click', e => {
+  if (chipAt(e)) { filter = 'use'; openKey = null; refresh(); $('side').scrollTop = 0; return; }
+  const n = nodeAt(e);
+  if (n) pick(n.id);
+});
+// The same from the keyboard: the text copy of the map is a list of buttons inside the canvas.
+$('graphText').addEventListener('click', e => { const b = e.target.closest('button[data-node]'); if (b) pick(b.dataset.node); });
+$('graphText').addEventListener('focusin', e => { focusNode = e.target.closest('button[data-node]')?.dataset.node || null; });
+$('graphText').addEventListener('focusout', () => { focusNode = null; });
+new ResizeObserver(resize).observe(document.querySelector('.stage'));
+
+// ---------------- drawing ----------------
+const rgba = (hex, a) => { const v = parseInt(hex.replace('#', '').padEnd(6, '0'), 16); return `rgba(${v >> 16},${v >> 8 & 255},${v & 255},${a})`; };
+const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const box = (x, y, w, h, r) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+const curve = (A, B) => { const mx = (A.px + B.px) / 2, my = (A.py + B.py) / 2 - Math.abs(A.px - B.px) * .1; return { mx, my }; };
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(64, now - last); last = now;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const live = isLive();
+
+  // The harness frame: what is inside it is what your harness covers.
+  const f = zoneRect(FRAME);
+  box(f.x + .5, f.y + .5, f.w - 1, f.h - 1, 4); ctx.strokeStyle = C.fg; ctx.lineWidth = 1; ctx.stroke();
+  ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.font = `500 13px ${C.sans}`; ctx.fillStyle = C.fg;
+  ctx.fillText(titleOf(), f.x + 16, f.y + 15);
+  const titleEnd = f.x + 16 + ctx.measureText(titleOf()).width;
+  ctx.font = `11px ${C.mono}`; ctx.textAlign = 'right'; ctx.fillStyle = C.mid;
+  // An hour without a call is not "not used": only a window of days draws a part dashed.
+  // Under the title, what the marks mean; beside it, what a click does.
+  const kind = pickKind();
+  const legend = (live ? 'grey: idle this hour · number: calls · red ✕: failed' : 'dashed: not used · number: calls · red ✕: failed')
+    + (kind ? ' · line: called there, thicker = more calls'
+      : live ? ' · line: an agent’s path · streak: a tool call'
+      : ' · line: path of agents, thicker = more often');
+  const hint = kind === 'project' ? `only calls made in ${N[picked]?.label} · click it again for all`
+    : kind === 'part' ? `where ${N[picked]?.label} was called · click it again for all`
+    : 'click a project or a part to see only its calls';
+  ctx.font = `11px ${C.mono}`;
+  ctx.fillStyle = picked ? C.fg : C.mid; ctx.fillText(clipText(hint, f.x + f.w - 14 - titleEnd - 20), f.x + f.w - 14, f.y + 15);
+  ctx.textAlign = 'left'; ctx.fillStyle = C.mid; ctx.fillText(clipText(legend, f.w - 30), f.x + 16, f.y + 33);
+
+  ctx.textAlign = 'left'; ctx.font = `10px ${C.mono}`;
+  for (const z of Object.values(ZONES)) {
+    const r = zoneRect(z);
+    ctx.fillStyle = C.mid; ctx.fillText(z.label, r.x + 10, r.y + 14);
+    ctx.fillStyle = C.line; ctx.fillRect(r.x + 10, r.y + 22, r.w - 20, 1);
+  }
+  if (N.you && N.you.shown) arrow(N.you.px + N.you.w / 2 + 6, N.you.py, f.x - 4);
+
+  // The paths agents walked. Live: each one of the last hour, the one just walked glowing.
+  if (live) for (const [k, e] of edges) {
+    const A = N[e.a], B = N[e.b];
+    if (!A || !B || clock - (e.last || 0) > HOUR) { edges.delete(k); continue; }
+    e.glow *= Math.exp(-dt / 2600);
+    if (!A.shown || !B.shown) continue;
+    const { mx, my } = curve(A, B), w = Math.min(3.2, .7 + Math.log2(1 + e.count) * .45);
+    ctx.beginPath(); ctx.moveTo(A.px, A.py); ctx.quadraticCurveTo(mx, my, B.px, B.py);
+    if (e.glow > .03) { ctx.lineWidth = w + 5; ctx.strokeStyle = rgba(C.fg, e.glow * .1); ctx.stroke(); }
+    ctx.lineWidth = w; ctx.strokeStyle = rgba(C.fg, Math.min(.3, .08 + Math.log2(1 + e.count) * .035) + e.glow * .5); ctx.stroke();
+  }
+  // A window of days: the most-walked paths, nothing moving.
+  if (!live && !kind && paths.length) {
+    const top = Math.log2(1 + paths[0].n);
+    for (const e of paths) {
+      const A = N[e.a], B = N[e.b];
+      if (!A || !B || !A.shown || !B.shown) continue;
+      const k = Math.log2(1 + e.n) / top, { mx, my } = curve(A, B);
+      ctx.beginPath(); ctx.moveTo(A.px, A.py); ctx.quadraticCurveTo(mx, my, B.px, B.py);
+      ctx.lineWidth = .75 + k * 2.75; ctx.strokeStyle = rgba(C.fg, .1 + k * .3); ctx.stroke();
+    }
+  }
+
+  if (links.length && N[picked]) {
+    const A = N[picked], top = Math.log2(1 + Math.max(...links.map(l => l.n)));
+    for (const l of links) {
+      // A part folded into its zone's chip is reached through the chip.
+      const B = N[l.to].folded ? ZONES[N[l.to].zone]?.more : N[l.to];
+      if (!B) continue;
+      const k = Math.log2(1 + l.n) / top, { mx, my } = curve(A, B);
+      ctx.beginPath(); ctx.moveTo(A.px, A.py); ctx.quadraticCurveTo(mx, my, B.px, B.py);
+      ctx.lineWidth = .75 + k * 2.25; ctx.strokeStyle = rgba(C.fg, .14 + k * .3); ctx.stroke();
+    }
+  }
+
+  for (const n of NODES) {
+    if (!n.shown || n.folded) continue;
+    n.target *= Math.exp(-dt / 4000); n.heat += (n.target - n.heat) * Math.min(1, dt / 350); n.red *= Math.exp(-dt / 1500);
+    drawNode(n, live ? Math.min(1, n.heat) : 0);
+  }
+  for (const z of Object.values(ZONES)) if (z.more) drawNode(z.more, 0);
+  ctx.globalAlpha = 1;
+  // Streaks and rings are calls happening now: only the live view draws them.
+  if (live) { drawAgents(now, dt); drawFx(now); } else fx.length = 0;
+  requestAnimationFrame(frame);
+}
+
+// A node says three things: what it is, how often it was called, how often that failed. All
+// three stand inside it, so a neighbour never covers a number.
+function drawNode(n, flash) {
+  const used = n.calls > 0 || n.sessions > 0 || !!n.mixed, part = n.more || isPart(n);
+  const small = Math.max(10, n.size - 2);
+  ctx.globalAlpha = n.more || n.inScope ? 1 : .25;
+  const x = n.px - n.w / 2, y = n.py - n.h / 2;
+  box(x, y, n.w, n.h, n.card ? 4 : 3);
+  ctx.fillStyle = flash > .05 ? rgba(C.fg, flash * .12) : C.bg; ctx.fill();
+  if (n.id && n.id === picked) { ctx.fillStyle = rgba(C.fg, .14); ctx.fill(); }
+  ctx.setLineDash(part && !used && !isLive() ? [3, 3] : []);
+  ctx.lineWidth = (n.id && n.id === picked ? 2.5 : 1) + flash + (n.red > .1 ? 1 : 0);
+  ctx.strokeStyle = n.red > .1 ? C.bad : used ? C.fg : C.mid; ctx.stroke();
+  ctx.setLineDash([]);
+  if (n.id && n.id === focusNode) { box(x - 3, y - 3, n.w + 6, n.h + 6, 5); ctx.lineWidth = 2; ctx.strokeStyle = C.fg; ctx.stroke(); }
+  ctx.textBaseline = 'middle';
+  if (n.card) {
+    ctx.textAlign = 'center';
+    ctx.font = `500 ${n.size}px ${C.sans}`; ctx.fillStyle = used ? C.fg : C.mid;
+    ctx.fillText(clipText(n.label, n.w - 10), n.px, n.py - n.size * .55);
+    ctx.font = `${small}px ${C.mono}`; ctx.textAlign = 'left';
+    const sx = n.px - (n.sw + n.ew) / 2, sy = n.py + n.size * .78;
+    ctx.fillStyle = C.mid; ctx.fillText(n.sub, sx, sy);
+    if (n.err) { ctx.fillText(' · ', sx + n.sw, sy); ctx.fillStyle = C.bad; ctx.fillText(n.err, sx + n.sw + ctx.measureText(' · ').width, sy); }
+  } else {
+    ctx.textAlign = 'left';
+    let tx = x + (n.w - (n.lw + (n.cw || 0) + (n.ew || 0))) / 2;
+    ctx.font = `500 ${n.size}px ${C.sans}`; ctx.fillStyle = used ? C.fg : C.mid;
+    ctx.fillText(clipText(n.label, n.lw + 1), tx, n.py + .5); tx += n.lw;
+    ctx.font = `${small}px ${C.mono}`;
+    if (n.cnt) { ctx.fillStyle = C.mid; ctx.fillText(n.cnt, tx + n.size * .6, n.py + .5); tx += n.cw; }
+    if (n.err) { ctx.fillStyle = C.bad; ctx.fillText(n.err, tx + n.size * .6, n.py + .5); }
+  }
+}
+
+function arrow(x0, y, x1) {
+  ctx.strokeStyle = C.mid; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x1 - 6, y - 4); ctx.lineTo(x1 - 6, y + 4); ctx.closePath(); ctx.fillStyle = C.mid; ctx.fill();
+}
+
+function clipText(t, w) {
+  if (ctx.measureText(t).width <= w) return t;
+  while (t.length > 2 && ctx.measureText(t + '…').width > w) t = t.slice(0, -1);
+  return t + '…';
+}
+
+const HIDE_AFTER = HOUR, COMET_MS = 1100;
+function drawAgents(now, dt) {
+  for (const a of agents.values()) {
+    const idle = Math.max(0, clock - a.last);
+    if (idle > HIDE_AFTER) continue;
+    for (let left = dt; left > 0; left -= 8) {
+      const h = Math.min(8, left) / 1000, w = 7.5, k = Math.min(1, h / .22);
+      a.sx = (a.sx ?? a.bx) + (a.tx - (a.sx ?? a.bx)) * k; a.sy = (a.sy ?? a.by) + (a.ty - (a.sy ?? a.by)) * k;
+      a.vx += (w * w * (a.sx - a.bx) - 2 * w * a.vx) * h; a.vy += (w * w * (a.sy - a.by) - 2 * w * a.vy) * h;
+      a.bx += a.vx * h; a.by += a.vy * h;
+    }
+    a.x = a.bx; a.y = a.by;
+    const alpha = idle > 20 * 60e3 ? .3 : idle > 5 * 60e3 ? .6 : 1;
+    a.trail.push([a.x, a.y]); if (a.trail.length > 18) a.trail.shift();
+    for (let i = 1; i < a.trail.length; i++) {
+      ctx.beginPath(); ctx.moveTo(...a.trail[i - 1]); ctx.lineTo(...a.trail[i]);
+      ctx.strokeStyle = rgba(C.fg, (i / a.trail.length) * .5 * alpha); ctx.lineWidth = (i / a.trail.length) * (a.sub ? 2 : 3); ctx.stroke();
+    }
+    ctx.globalAlpha = alpha;
+    ctx.beginPath(); ctx.arc(a.x, a.y, a.sub ? 3.5 : 5, 0, 7); ctx.fillStyle = C.fg; ctx.fill();
+    ctx.beginPath(); ctx.arc(a.x, a.y, a.sub ? 1.2 : 1.8, 0, 7); ctx.fillStyle = C.bg; ctx.fill();
+    if (alpha > .5) {
+      const name = (a.sub ? '↳ ' : '') + (a.name.length > 24 ? a.name.slice(0, 23) + '…' : a.name);
+      ctx.font = `11px ${C.mono}`; ctx.textAlign = 'left';
+      // The name stands on the side of the dot that faces away from its node, so it never
+      // covers the node's label.
+      // The name takes the first place around the dot where it covers no node.
+      const tw = ctx.measureText(name).width + 6;
+      const spots = [[a.x + 8, a.y - 16], [a.x - 8 - tw, a.y - 16], [a.x + 8, a.y + 3], [a.x - 8 - tw, a.y + 3], [a.x - tw / 2, a.y - 24], [a.x - tw / 2, a.y + 10]];
+      const free = ([x, y]) => x >= 0 && x + tw <= W && !NODES.some(n => n.shown && !n.folded && x < n.px + n.w / 2 && x + tw > n.px - n.w / 2 && y < n.py + n.h / 2 && y + 14 > n.py - n.h / 2);
+      const [lx, ly] = spots.find(free) || spots[0];
+      ctx.fillStyle = rgba(C.bg, .85); ctx.fillRect(lx, ly, tw, 14);
+      ctx.fillStyle = C.fg; ctx.fillText(name, lx + 3, ly + 7);
+      if (a.bubble) {
+        const age = (now - a.bubble.t) / 4200;
+        if (age > 1) a.bubble = null;
+        else {
+          ctx.font = `italic 12px ${C.sans}`;
+          const bw = Math.min(260, ctx.measureText(a.bubble.text).width) + 16;
+          const bx = Math.max(4, Math.min(W - bw - 4, a.x - bw / 2)), by = a.y + 12;
+          ctx.globalAlpha = alpha * Math.min(1, age / .08) * (age < .85 ? 1 : (1 - age) / .15);
+          box(bx, by, bw, 22, 3); ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = C.fg; ctx.lineWidth = 1; ctx.stroke();
+          ctx.save(); ctx.beginPath(); ctx.rect(bx + 6, by, bw - 12, 22); ctx.clip();
+          ctx.fillStyle = C.text; ctx.fillText(a.bubble.text, bx + 8, by + 11.5); ctx.restore();
+        }
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawFx(now) {
+  ctx.textAlign = 'center';
+  for (let i = fx.length - 1; i >= 0; i--) {
+    const f = fx[i], age = (now - f.t) / (f.type === 'shot' ? 900 : f.type === 'comet' ? COMET_MS : 1400);
+    if (age >= 1) { fx.splice(i, 1); continue; }
+    if (f.type === 'ring') {
+      ctx.beginPath(); ctx.arc(f.x, f.y, 5 + (1 - Math.pow(1 - age, 2)) * (f.big ? 32 : 16), 0, 7);
+      ctx.strokeStyle = rgba(f.color === '#ff5d73' ? C.bad : C.fg, (1 - age) * .5); ctx.lineWidth = 1; ctx.stroke();
+    } else if (f.type === 'comet') {
+      const A = N[f.from], B = N[f.to];
+      if (!A || !B) { fx.splice(i, 1); continue; }
+      const { mx, my } = curve(A, B);
+      const at = u => [(1 - u) * (1 - u) * A.px + 2 * (1 - u) * u * mx + u * u * B.px, (1 - u) * (1 - u) * A.py + 2 * (1 - u) * u * my + u * u * B.py];
+      // A long tail that thickens to a bright head with a halo: it has to read at a glance.
+      const hd = ease(age), tl = Math.max(0, hd - .5), fade = age > .85 ? (1 - age) / .15 : 1, K = 18;
+      for (let j = 0; j < K; j++) {
+        const [x0, y0] = at(tl + (hd - tl) * j / K), [x1, y1] = at(tl + (hd - tl) * (j + 1) / K);
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+        ctx.strokeStyle = rgba(C.fg, Math.pow((j + 1) / K, 1.5) * fade); ctx.lineWidth = 1 + ((j + 1) / K) * 4; ctx.stroke();
+      }
+      const [hx, hy] = at(hd);
+      ctx.beginPath(); ctx.arc(hx, hy, 11, 0, 7); ctx.fillStyle = rgba(C.fg, .13 * fade); ctx.fill();
+      ctx.beginPath(); ctx.arc(hx, hy, 4.5, 0, 7); ctx.fillStyle = rgba(C.fg, fade); ctx.fill();
+      if (age > .92 && !f.hit) { f.hit = 1; burst(B.px, B.py); }
+    } else if (f.type === 'shot') {
+      const e = ease(age), x = f.x + (f.a.x - f.x) * e, y = f.y + (f.a.y - f.y) * e;
+      ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fillStyle = C.fg; ctx.fill();
+    }
+  }
+}
+
+// ---------------- what the harness is: asked on the first open, kept in harnesswatch.toml ----------------
+const SETUP_KINDS = [['skills', 'Skills and commands'], ['agents', 'Subagents'], ['hooks', 'Hooks'], ['mcp', 'MCP servers']];
+let setupSeen = false;
+function openSetup() {
+  setupSeen = true;
+  // Every part the config defines, and every one a session called without it being there.
+  const calls = new Map();
+  for (const s of stats.sessions) for (const [id, [c]] of Object.entries(s.nodes)) calls.set(id, (calls.get(id) || 0) + c);
+  const parts = new Map(head.nodes.filter(n => PART_ID.test(n.id)).map(n => [n.id, { id: n.id, label: n.label, zone: n.zone, own: !!n.own }]));
+  for (const id of calls.keys()) if (PART_ID.test(id) && !parts.has(id)) parts.set(id, { id, label: N[id]?.label || id.slice(id.indexOf(':') + 1), zone: zoneOf(id), seen: true });
+  const used = n => n ? plural(n, 'call') : 'never called';
+  $('setupBody').innerHTML = SETUP_KINDS.map(([zone, title]) => {
+    const items = [...parts.values()].filter(x => x.zone === zone).sort((a, b) => (b.own || 0) - (a.own || 0) || a.label.localeCompare(b.label));
+    return !items.length ? '' : `<fieldset><legend>${esc(title.toUpperCase())} · ${items.length}<button type="button" data-tick="1">all</button><button type="button" data-tick="">none</button></legend><div class="opts">` +
+      items.map(x => {
+        const note = (x.seen ? 'not in your config' : x.own ? 'in this harness' : 'your user-level setup') + ' · ' + used(calls.get(x.id));
+        return `<label><input type="checkbox" value="${esc(x.id)}"${(core ? core.has(x.id) : x.own) ? ' checked' : ''}><b title="${esc(x.label)}">${esc(x.label)}</b><span>${esc(note)}</span></label>`;
+      }).join('') + '</div></fieldset>';
+  }).join('');
+  $('setupMsg').textContent = '';
+  $('setupCancel').hidden = !core;
+  $('setup').hidden = false; cv.style.visibility = 'hidden';
+  countSetup();
+}
+function closeSetup() { $('setup').hidden = true; cv.style.visibility = ''; }
+function countSetup() {
+  const on = [...$('setup').querySelectorAll('input:checked')].map(i => i.value);
+  $('setupCount').textContent = `${plural(on.length, 'part')} ticked`;
+}
+$('setup').addEventListener('change', countSetup);
+$('setup').addEventListener('click', e => {
+  const b = e.target.closest('[data-tick]');
+  if (b) { for (const i of b.closest('fieldset').querySelectorAll('input')) i.checked = !!b.dataset.tick; countSetup(); }
+});
+$('setupCancel').addEventListener('click', closeSetup);
+$('setup').addEventListener('submit', async e => {
+  e.preventDefault();
+  const on = [...$('setup').querySelectorAll('input:checked')].map(i => i.value);
+  $('setupMsg').textContent = '';
+  try {
+    const r = await fetch('/harness', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ core: on }) });
+    if (!r.ok) throw new Error((await r.text()).trim() || r.statusText);
+    // The server tells every page, this one included: it reconnects and counts again.
+    closeSetup();
+  } catch (err) { $('setupMsg').textContent = 'Not saved: ' + err.message; }
+});
+
+// ---------------- controls: 1 / 2 views, F full screen, L bottom panel ----------------
+const app = $('app');
+function setCollapsed(v) { app.classList.toggle('collapsed', v); $('logToggle').setAttribute('aria-expanded', String(!v)); try { localStorage.setItem('harnesswatch-log-open', v ? '' : '1'); } catch {} }
+$('logToggle').onclick = () => setCollapsed(!app.classList.contains('collapsed'));
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  // Space and letters belong to the checkboxes while the choice is open.
+  if (!$('setup').hidden && e.key !== 'Escape') return;
+  const k = e.key.toLowerCase();
+  if (k === 'f' || k === 'а') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
+  else if (k === 'l' || k === 'д') setCollapsed(!app.classList.contains('collapsed'));
+  else if (k === '1') setMode('now');
+  else if (k === '2') setMode('past');
+  else if (k === 'escape') { if (!$('setup').hidden) return closeSetup(); selected = null; picked = null; filter = null; openKey = null; saveView(); refresh(); }
+});
+// Folded until the reader opens it: the map and the findings come first.
+try { setCollapsed(localStorage.getItem('harnesswatch-log-open') !== '1'); } catch { setCollapsed(true); }
+// The name the header had last time, shown before the first data: the tabs beside it do not jump.
+try { const n = localStorage.getItem('harnesswatch-name'); if (n) $('title').textContent = 'harnesswatch · ' + n; } catch {}
+
+{
+  const m = /^#all(?::(.+))?$/.exec(location.hash);
+  if (m) { mode = 'past'; try { selected = m[1] ? decodeURIComponent(m[1]) : null; } catch { selected = null; } showMode(); }
+}
+readColors();
+resize();
+requestAnimationFrame(frame);
+connect();
+// The last hour slides with the clock, and "live" with it.
+setInterval(() => { clock = Math.max(clock, Date.now()); if (head) refresh(); }, 5000);
+</script>
+</body>
+</html>
+

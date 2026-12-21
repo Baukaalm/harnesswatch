@@ -1,0 +1,22 @@
+[package]
+name = "harnesswatch"
+description = "Is your agent harness working? Reads agent session logs and shows deviations."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "../../README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "harnesswatch"
+path = "src/main.rs"
+
+[dependencies]
+harnesswatch-core = { path = "../core" }
+serde_json.workspace = true
+regex.workspace = true
+toml.workspace = true

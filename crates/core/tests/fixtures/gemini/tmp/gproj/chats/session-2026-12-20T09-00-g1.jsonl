@@ -1,0 +1,8 @@
+{"sessionId":"g1","projectHash":"abc","startTime":"2026-12-20T09:00:00.000Z","kind":"main"}
+{"id":"m1","timestamp":"2026-12-20T09:00:01.000Z","type":"user","content":[{"text":"add a test"}]}
+{"id":"m2","timestamp":"2026-12-20T09:00:02.000Z","type":"gemini","content":"Reading the file.","toolCalls":[{"id":"t1","name":"read_file","args":{"absolute_path":"/w/gproj/src/a.ts"},"status":"success","timestamp":"2026-12-20T09:00:02.500Z"},{"id":"t2","name":"run_shell_command","args":{"command":"git push --no-verify"},"status":"cancelled","timestamp":"2026-12-20T09:00:03.000Z"}]}
+{"$patch":{"id":"m2","toolCalls":[{"id":"t1","result":null}]}}
+{"id":"m2","timestamp":"2026-12-20T09:00:02.000Z","type":"gemini","content":"Reading the file.","toolCalls":[{"id":"t1","name":"read_file","args":{"absolute_path":"/w/gproj/src/a.ts"},"status":"success","timestamp":"2026-12-20T09:00:02.500Z"}]}
+{"id":"m3","timestamp":"2026-12-20T09:00:04.000Z","type":"gemini","content":"","toolCalls":[{"id":"t3","name":"replace","args":{"file_path":"/w/gproj/src/a.ts","old_string":"x","new_string":"y"},"status":"error","resultDisplay":"Failed to edit, 0 occurrences found","timestamp":"2026-12-20T09:00:04.000Z"}]}
+{"$set":{"summary":"tests"}}
+{"id":"m4","timestamp":"2026-12-20T09:00:05.000Z","type":"info","content":"Request cancelled."}

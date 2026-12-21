@@ -1,0 +1,15 @@
+{"type":"custom-title","customTitle":"demo","sessionId":"s1"}
+{"parentUuid":null,"isSidechain":false,"type":"user","message":{"role":"user","content":"fix the login bug"},"timestamp":"2026-12-20T10:00:00.000Z","sessionId":"s1"}
+{"parentUuid":"a","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Looking at it."},{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"curl -H 'Authorization: Bearer abcdefghijklmnop123' https://api.example.com"}}]},"timestamp":"2026-12-20T10:00:01.000Z","sessionId":"s1"}
+{"parentUuid":"b","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Permission to use Bash with command curl has been denied."}]},"timestamp":"2026-12-20T10:00:02.000Z","sessionId":"s1"}
+{"parentUuid":"c","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"Skill","input":{"skill":"code-review"}}]},"timestamp":"2026-12-20T10:00:03.000Z","sessionId":"s1"}
+{"parentUuid":"d","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t2","content":"ok"}]},"timestamp":"2026-12-20T10:00:04.000Z","sessionId":"s1"}
+{"parentUuid":"e","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-message>build-slice</command-message>\n<command-name>/build-slice</command-name>\n<command-args>TASK-1</command-args>"},"timestamp":"2026-12-20T10:01:00.000Z","sessionId":"s1"}
+{"parentUuid":"f","isSidechain":false,"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t3","name":"Agent","input":{"subagent_type":"verifier","description":"verify TASK-1","prompt":"check"}}]},"timestamp":"2026-12-20T10:02:00.000Z","sessionId":"s1"}
+{"type":"api-request-blob","body":{"messages":[{"type":"user","content":"ignored"}]},"timestamp":"2026-12-20T10:02:00.500Z"}
+{"parentUuid":"g","isSidechain":false,"type":"system","subtype":"stop_hook_summary","hookCount":2,"hookErrors":["commit-gate: no verdict"],"preventedContinuation":true,"timestamp":"2026-12-20T10:03:00.000Z","sessionId":"s1"}
+{"parentUuid":null,"isSidechain":false,"type":"system","subtype":"compact_boundary","content":"Conversation compacted","timestamp":"2026-12-20T10:04:00.000Z","sessionId":"s1"}
+{"parentUuid":"h","isSidechain":false,"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"PostToolUse","hookName":"format","toolUseID":"t1","content":["formatted"]},"timestamp":"2026-12-20T10:04:30.000Z","sessionId":"s1"}
+{"parentUuid":"i","isSidechain":false,"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t3","is_error":true,"content":"[Request interrupted by user for tool use]"}]},"timestamp":"2026-12-20T10:05:00.000Z","sessionId":"s1"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"no timestamp"}]}}
+{"type":"user", broken json

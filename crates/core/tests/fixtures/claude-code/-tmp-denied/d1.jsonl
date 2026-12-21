@@ -1,0 +1,4 @@
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"d1","name":"Bash","input":{"command":"cat /repo/.env"}}]},"timestamp":"2026-12-20T09:00:00.000Z","sessionId":"x"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"d1","content":"cat from '/repo/.env' was blocked by a deny rule.","is_error":true}]},"timestamp":"2026-12-20T09:00:01.000Z","sessionId":"x"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"d2","name":"Bash","input":{"command":"cat /other/very/long/path/to/project/.env"}}]},"timestamp":"2026-12-20T09:01:00.000Z","sessionId":"x"}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"d2","content":"cat from '/other/very/long/path/to/project/.env' was blocked by a deny rule.","is_error":true}]},"timestamp":"2026-12-20T09:01:01.000Z","sessionId":"x"}

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>harnesswatch: is your agent harness working?</title>
+<meta name="description" content="harnesswatch reads your coding agent's session logs and shows where it did not follow your harness: turns without a verify run, failed tool calls, loops, unused skills and hooks. A Rust binary installed through npm. Open source, runs locally.">
+<link rel="canonical" href="https://baukaalm.github.io/harnesswatch/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="harnesswatch">
+<meta property="og:url" content="https://baukaalm.github.io/harnesswatch/">
+<meta property="og:title" content="harnesswatch: is your agent harness actually working?">
+<meta property="og:description" content="Reads your coding agent's session logs and shows where it did not follow your harness: turns without a verify run, failed tool calls, loops, unused skills and hooks. Run npx harnesswatch. Open source, runs locally.">
+<meta property="og:image" content="https://baukaalm.github.io/harnesswatch/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="harnesswatch: the question “Is your agent harness actually working?”, the command npx harnesswatch, and the live wall showing a skipped commit check">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="harnesswatch: is your agent harness actually working?">
+<meta name="twitter:description" content="Shows where your coding agent did not follow your harness: turns without a verify run, failed tool calls, loops, unused skills. Open source, runs locally.">
+<meta name="twitter:image" content="https://baukaalm.github.io/harnesswatch/og.png">
+<meta name="twitter:image:alt" content="The harnesswatch wall showing a skipped commit check, next to the command npx harnesswatch">
+<!-- Nothing on this page moves once it is drawn. Both faces are preloaded and `optional`: a face
+     that is late is not swapped in under the reader. The poster is the first frame of the film. -->
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="poster.jpg" as="image" fetchpriority="high">
+<script>
+  // The theme the reader chose, applied before the first paint.
+  try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
+</script>
+<style>
+  /* Graphite on off-white, no accent colour, two typefaces. */
+  @font-face { font-family: "Space Grotesk Variable"; font-weight: 300 700; font-display: optional; src: url("fonts/space-grotesk.woff2") format("woff2-variations"); }
+  @font-face { font-family: "Geist Mono Variable"; font-weight: 100 900; font-display: optional; src: url("fonts/geist-mono.woff2") format("woff2-variations"); }
+
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fafafa, #121212);
+    --fg: light-dark(#111111, #f0f0f0);
+    --text: light-dark(#2f2f2f, #cdcdcd);
+    --mid: light-dark(#737373, #8a8a8a);
+    --line: light-dark(#e6e6e6, #272727);
+    --soft: light-dark(#f0f0f0, #1a1a1a);
+    --sans: "Space Grotesk Variable", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  :root[data-theme="light"] { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; scrollbar-gutter: stable; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  [id] { scroll-margin-top: 1.5rem; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 1rem; line-height: 1.5;
+         font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  a:hover { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  code, pre, kbd { font-family: var(--mono); }
+
+  .page { max-width: 68rem; margin: 0 auto; padding: 0 1rem; }
+
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 1.5rem; padding: 1.5rem 0 0; }
+  .head__name { margin: 0; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+  .head__links { display: flex; align-items: center; gap: 1.5rem; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+  .head__links a, .head__links button { display: inline-block; padding: 0.625rem 0; margin: -0.625rem 0; }
+  .icon { width: 1rem; height: 1rem; vertical-align: -0.125em; }
+  :root .theme__light { display: none; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme]) .theme__dark { display: none; } :root:not([data-theme]) .theme__light { display: inline; } }
+  :root[data-theme="dark"] .theme__dark { display: none; }
+  :root[data-theme="dark"] .theme__light { display: inline; }
+
+  .statement { max-width: 22em; margin: 3rem 0 0; font-size: clamp(2.1rem, 4.6vw, 3.25rem); font-weight: 500; line-height: 1.08; letter-spacing: -0.035em; }
+  .promise { max-width: 52rem; margin: 1rem 0 0; font-size: 1.125rem; line-height: 1.45; color: var(--mid); }
+
+  /* The glitch on one word of the headline: two copies of the word, red and cyan, clipped into
+     slices that shift. It runs every 7 s and not at all with prefers-reduced-motion. */
+  .glitch { position: relative; display: inline-block; }
+  .glitch::before, .glitch::after { content: attr(data-text); position: absolute; inset: 0; clip-path: inset(0 0 100% 0); pointer-events: none; }
+  @media (prefers-reduced-motion: no-preference) {
+    .glitch { animation: jolt 7s steps(1) 0.4s infinite; }
+    .glitch::before { color: #ff2d55; mix-blend-mode: multiply; animation: slice-a 7s steps(1) 0.4s infinite; }
+    .glitch::after { color: #00c8e0; mix-blend-mode: multiply; animation: slice-b 7s steps(1) 0.4s infinite; }
+    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .glitch::before, :root:not([data-theme="light"]) .glitch::after { mix-blend-mode: screen; } }
+    :root[data-theme="dark"] .glitch::before, :root[data-theme="dark"] .glitch::after { mix-blend-mode: screen; }
+  }
+  @keyframes jolt { 0%, 9%, 100% { transform: none; } 2% { transform: translate(-0.03em, 0) skewX(-2deg); } 4% { transform: translate(0.04em, 0); } 6% { transform: translate(-0.02em, 0) skewX(1.5deg); } }
+  @keyframes slice-a { 0%, 9%, 100% { clip-path: inset(0 0 100% 0); transform: none; } 1% { clip-path: inset(8% 0 62% 0); transform: translate(-0.07em, 0); }
+    3% { clip-path: inset(58% 0 12% 0); transform: translate(0.06em, 0); } 5% { clip-path: inset(30% 0 40% 0); transform: translate(-0.09em, 0); } 7% { clip-path: inset(78% 0 2% 0); transform: translate(0.05em, 0); } }
+  @keyframes slice-b { 0%, 9%, 100% { clip-path: inset(0 0 100% 0); transform: none; } 1% { clip-path: inset(48% 0 24% 0); transform: translate(0.08em, 0); }
+    3% { clip-path: inset(4% 0 74% 0); transform: translate(-0.05em, 0); } 5% { clip-path: inset(68% 0 8% 0); transform: translate(0.1em, 0); } 7% { clip-path: inset(22% 0 52% 0); transform: translate(-0.06em, 0); } }
+
+  /* The install block: the prompt, then the command. */
+  .start { margin: 3rem 0 0; border-top: 1px solid var(--fg); }
+  .start__bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; padding: 1rem 0; }
+  .start__bar p { margin: 0; max-width: 46rem; font-size: 0.9375rem; color: var(--text); }
+  .start__bar b { font-weight: 500; color: var(--fg); }
+  .copy.copy--main { flex: none; min-width: 10.5rem; padding: 0.75rem 1.1rem; border-color: var(--fg); background: var(--fg); color: var(--bg); font: 500 0.9375rem/1 var(--sans); }
+  .copy.copy--main:hover { color: var(--bg); opacity: 0.85; }
+  .run { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin: 1rem 0 0; }
+  .run__or { font: 0.75rem/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mid); }
+  .cmd { display: inline-flex; align-items: center; gap: 0.9rem; padding: 0.45rem 0.5rem 0.45rem 0.9rem; border: 1px solid var(--line); border-radius: 3px; font: 500 0.9375rem/1.2 var(--mono); }
+  .cmd span { color: var(--mid); user-select: none; }
+  /* a copy button is as wide as its longest label, so the line beside it stays where it is */
+  .copy { min-width: 5.75rem; text-align: center; font: 0.75rem/1 var(--mono); color: var(--mid); padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 3px; }
+  .copy:hover { color: var(--fg); border-color: var(--fg); }
+  .run p { margin: 0; font-size: 0.875rem; color: var(--mid); }
+
+  /* The recording, as wide as the page. */
+  .film { margin: 2rem 0 0; padding: 0; border: 1px solid var(--line); border-bottom: 1px solid var(--fg); background: #121212; }
+  .film video, .film img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 10; }
+  .film__cap { margin: 0.6rem 0 0; font: 0.75rem/1.5 var(--mono); color: var(--mid); }
+
+  h2 { margin: 5rem 0 0; font-size: 0.8125rem; font-weight: 400; font-family: var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mid); }
+
+  /* The four checks in four columns. */
+  .checks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 1.5rem; margin: 1rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--fg); }
+  .checks li { padding: 1rem 0 0; }
+  .checks b { display: block; font-size: 1.125rem; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; }
+  .checks p { margin: 0.5rem 0 0; font-size: 0.9375rem; color: var(--text); }
+  .checks code { display: block; margin-top: 0.75rem; font-size: 0.75rem; color: var(--mid); }
+  .checks p code { display: inline; margin: 0; font-size: 0.875em; color: inherit; }
+
+  .steps { margin: 1rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--fg); counter-reset: step; }
+  .steps li { display: grid; grid-template-columns: 4rem minmax(0, 18rem) minmax(0, 1fr); gap: 0 1.5rem; padding: 1rem 0; border-bottom: 1px solid var(--line); counter-increment: step; }
+  .steps li::before { content: "0" counter(step); font: 0.875rem/1.75rem var(--mono); color: var(--mid); }
+  .steps b { font-size: 1.125rem; font-weight: 500; letter-spacing: -0.01em; }
+  .steps p { margin: 0; color: var(--text); }
+
+  .prompt { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--soft); }
+  .prompt pre { margin: 0; padding: 1rem 1.1rem; max-height: 11.5rem; overflow: auto; font-size: 0.8125rem; line-height: 1.6; white-space: pre-wrap; color: var(--text); }
+  /* the prompt is long: it shows its start and fades, and scrolls for a reader who wants it all */
+  .prompt::after { content: ""; position: absolute; inset: auto 1px 1px 1px; height: 2.5rem; background: linear-gradient(transparent, var(--soft)); pointer-events: none; }
+
+  /* Four numbers about the build. */
+  .figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 1.5rem; margin: 1rem 0 0; padding: 0; list-style: none; border-top: 1px solid var(--fg); }
+  .figures li { padding: 1.1rem 0 0; }
+  .figures b { display: block; font: 500 2.75rem/1 var(--mono); letter-spacing: -0.04em; white-space: nowrap; }
+  .figures i { font: 400 0.8125rem/1 var(--mono); letter-spacing: 0; color: var(--mid); }
+  .figures p { margin: 0.75rem 0 0; font-size: 0.9375rem; color: var(--text); }
+  .figures code { white-space: nowrap; }
+  .reads { margin: 1.75rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line); font-size: 0.9375rem; color: var(--mid); }
+
+  .foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.5rem; margin: 5rem 0 0; padding: 1rem 0 2.5rem; border-top: 1px solid var(--fg); font-size: 0.875rem; color: var(--mid); }
+  .foot a { color: var(--fg); }
+
+  @media (max-width: 52rem) {
+    .statement { margin-top: 2.25rem; }
+    .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .checks li { padding-bottom: 0.5rem; }
+    .steps li { grid-template-columns: 2.5rem minmax(0, 1fr); }
+    .steps p { grid-column: 2; margin-top: 0.25rem; }
+    .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .figures li { padding-bottom: 0.75rem; }
+    .start__bar { flex-direction: column; align-items: flex-start; }
+    .head__links .wide { display: none; }
+    h2 { margin-top: 3.5rem; }
+  }
+  @media (max-width: 30rem) { .checks, .figures { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="head">
+    <p class="head__name">harnesswatch</p>
+    <ul class="head__links">
+      <li class="wide"><a href="#how">How it works</a></li>
+      <li class="wide"><a href="#start">Install</a></li>
+      <li class="wide"><a href="#rust">Built in Rust</a></li>
+      <li><a href="https://github.com/Baukaalm/harnesswatch">GitHub</a></li>
+      <li><button type="button" id="theme" aria-label="Switch theme" title="Switch theme">
+        <svg class="icon theme__dark" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+        <svg class="icon theme__light" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6 13 13M3 13l1.4-1.4M11.6 4.4 13 3" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      </button></li>
+    </ul>
+  </header>
+
+  <main>
+    <h1 class="statement">Is your agent harness actually <span class="glitch" data-text="working?">working?</span></h1>
+    <p class="promise">You set up rules, skills, hooks and a verify command for your coding agent. harnesswatch reads the agent's session logs and shows where it did not follow them, on a page that updates while the agent works.</p>
+
+    <figure class="film">
+      <video autoplay muted loop playsinline preload="metadata" poster="poster.jpg" width="1600" height="1000" aria-label="harnesswatch in use: one command in a terminal, a question about what your harness is, then agents moving across the wall and a broken rule appearing as it happens">
+        <source src="demo.mp4" type="video/mp4">
+        <img src="demo.gif" alt="harnesswatch in use: one command, one question, then the live wall" width="960" height="600">
+      </video>
+    </figure>
+    <p class="film__cap">Recorded on a made-up harness with three projects. The page is the real one.</p>
+
+    <section class="start" id="start" aria-label="Install">
+      <div class="start__bar">
+        <p><b>Paste this into your agent</b>, opened in the folder that holds your CLAUDE.md or AGENTS.md. It works with Claude Code, Codex CLI, Gemini CLI, Kimi CLI and OpenCode. The agent installs harnesswatch and starts the page. It does not change your instructions, hooks or settings.</p>
+        <button class="copy copy--main" type="button" data-copy="prompt-text" data-label="Copy the prompt">Copy the prompt</button>
+      </div>
+      <div class="prompt">
+<pre id="prompt-text">Install harnesswatch for this project and check that it sees my agent sessions.
+
+harnesswatch is an open-source CLI (https://github.com/Baukaalm/harnesswatch, Apache-2.0). It reads the session logs of coding agents on this machine and shows where the agent drifts from the harness. It runs locally and sends nothing anywhere.
+
+1. Find the harness root: the folder that holds my agent instructions and settings (CLAUDE.md, AGENTS.md, GEMINI.md, .claude/, .codex/, .gemini/, opencode.json). Start in the current folder and go up. Several candidates: ask me which one. Run every next step from that folder.
+2. If `harnesswatch` is not on PATH, install it with `npm install -g harnesswatch`. No npm, or the install needs sudo: stop and ask me. Never use sudo.
+3. No harnesswatch.toml in the harness root: run `harnesswatch init --yes`. There is one: keep it as it is.
+4. Run `harnesswatch scan`. If it finds no sessions, tell me which log folders it looked in and stop there.
+5. Start the wall so that it keeps running after your turn ends (in the background, detached): `harnesswatch watch --no-open`. Its first line is the address, http://127.0.0.1:4377/ unless that port is taken.
+6. Tell me: the verify commands `init` found, the scan summary in three lines, and the address of the wall. I open it and say there which parts are my harness.
+
+Do not edit my instructions, hooks or settings. Do not commit. Do not run anything with `--deep` (it sends text to an agent CLI) unless I ask.</pre>
+      </div>
+      <div class="run">
+        <span class="run__or">or run it yourself</span>
+        <div class="cmd"><span>$</span><code id="cmd">npx harnesswatch</code><button class="copy" type="button" data-copy="cmd">copy</button></div>
+        <p>Needs Node 18 or newer. npm downloads a prebuilt binary for your system.</p>
+      </div>
+    </section>
+
+    <h2>What it checks</h2>
+    <ul class="checks">
+      <li><b>Does the agent follow your rules?</b><p>Finds turns that ended with edited code and no verify run, commits made with <code>--no-verify</code>, and anything that breaks a rule you wrote yourself.</p><code>rules.gate_bypass</code></li>
+      <li><b>Do tool calls go through?</b><p>Counts failed and refused tool calls. A command that was refused in ten sessions is one finding, not ten. Shows the share of calls that failed.</p><code>errors.denied</code></li>
+      <li><b>Does it work without looping?</b><p>Finds the same call made three times in a row, a failing call retried without changes, and subagents that started and never returned.</p><code>loops.failing_retry</code></li>
+      <li><b>Is your harness used?</b><p>Lists skills, subagents, hooks and MCP servers that no session used in the last 14 days. Their descriptions are still loaded into every session.</p><code>dead.skill</code></li>
+    </ul>
+
+    <h2 id="how">How it works</h2>
+    <ol class="steps">
+      <li><b>Install</b><p>Paste the prompt into your agent or run <code>npx harnesswatch</code>. It finds your verify commands in the Makefile, package.json, Cargo.toml and AGENTS.md, writes <code>harnesswatch.toml</code> next to your instructions and opens the page.</p></li>
+      <li><b>Pick your harness</b><p>The page lists every skill, subagent, hook and MCP server it found. Tick the ones that belong to your harness. Folders with sessions inside the harness folder are shown as its projects.</p></li>
+      <li><b>Watch a session</b><p>Agents are drawn on the map and move as they make calls. A broken rule or a loop shows up as a finding within two seconds. Each finding says why it matters, what to change and which log line it came from.</p></li>
+      <li><b>Check past sessions</b><p>The All sessions tab runs the same checks over the last 14 days, and you can open one session at a time. <code>harnesswatch scan</code> prints the findings as text.</p></li>
+    </ol>
+
+    <h2 id="rust">Built in Rust</h2>
+    <ul class="figures">
+      <li><b>1 <i>binary</i></b><p>About 4 MB of native code. It runs while you keep it open in a terminal, and Ctrl-C stops it. Nothing stays in the background.</p></li>
+      <li><b>1.4 <i>s</i></b><p>The time it takes to read 700 MB of logs on a laptop. It reads everything again on each start, and a CI job fails if that ever takes a minute.</p></li>
+      <li><b>4 <i>crates</i></b><p>The dependencies are serde, serde_json, regex and toml. The HTTP server is written on the standard library, and <code>unsafe</code> is forbidden in the code.</p></li>
+      <li><b>0 <i>requests out</i></b><p>It reads logs in your home directory and serves the page on 127.0.0.1 only. Tokens are masked and your home directory is shown as <code>~</code>. The exception is <code>--deep</code>, which sends text to your own agent CLI when you pass the flag.</p></li>
+    </ul>
+    <p class="reads">Reads the logs of Claude Code, Codex CLI, Gemini CLI, Kimi CLI and OpenCode, and a JSONL format for other tools. So far only the Claude Code reader has been used on real sessions; the others are tested on sample logs. Binaries exist for macOS, Linux and Windows.</p>
+  </main>
+
+  <footer class="foot">
+    <span>harnesswatch · Apache-2.0</span>
+    <span>Useful? <a href="https://github.com/Baukaalm/harnesswatch">Star it on GitHub</a> · <a href="https://www.npmjs.com/package/harnesswatch">npm</a></span>
+  </footer>
+</div>
+<script>
+  // The theme switch, the film and the copy buttons.
+  const root = document.documentElement;
+  // The browser's own bar follows the theme the reader chose, not only the system's.
+  const tint = () => { if (root.dataset.theme) for (const m of document.querySelectorAll('meta[name="theme-color"]')) { m.removeAttribute('media'); m.content = root.dataset.theme === 'dark' ? '#121212' : '#fafafa'; } };
+  tint();
+  document.getElementById('theme').addEventListener('click', () => {
+    const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+    root.dataset.theme = dark ? 'light' : 'dark';
+    tint();
+    try { localStorage.setItem('theme', root.dataset.theme); } catch {}
+  });
+  // The film plays by itself unless the reader asked for less motion or the browser refuses:
+  // then it waits on its first frame with the controls shown.
+  const film = document.querySelector('.film video');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { film.removeAttribute('autoplay'); film.pause(); film.controls = true; }
+  else film.play()?.catch(() => { film.controls = true; });
+  // A page opened at an anchor is scrolled there before the fonts are in; when a line wraps anew
+  // after that, the anchor has moved. Go to it once more, without the glide.
+  if (location.hash.length > 1 && document.fonts) document.fonts.ready.then(() => {
+    let at = null; try { at = document.querySelector(location.hash); } catch {}
+    at?.scrollIntoView({ behavior: 'instant', block: 'start' });
+  });
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+        button.textContent = 'copied';
+      } catch { button.textContent = 'select it'; }
+      setTimeout(() => { button.textContent = button.dataset.label || 'copy'; }, 1600);
+    });
+  }
+</script>
+</body>
+</html>

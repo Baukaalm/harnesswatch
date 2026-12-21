@@ -243,7 +243,7 @@ Do not edit my instructions, hooks or settings. Do not commit. Do not run anythi
       <li><b>4 <i>crates</i></b><p>The dependencies are serde, serde_json, regex and toml. The HTTP server is written on the standard library, and <code>unsafe</code> is forbidden in the code.</p></li>
       <li><b>0 <i>requests out</i></b><p>It reads logs in your home directory and serves the page on 127.0.0.1 only. Tokens are masked and your home directory is shown as <code>~</code>. The exception is <code>--deep</code>, which sends text to your own agent CLI when you pass the flag.</p></li>
     </ul>
-    <p class="reads">Reads the logs of Claude Code, Codex CLI, Gemini CLI, Kimi CLI and OpenCode, and a JSONL format for other tools. So far only the Claude Code reader has been used on real sessions; the others are tested on sample logs. Binaries exist for macOS, Linux and Windows.</p>
+    <p class="reads">Reads the logs of Claude Code, Codex CLI, Gemini CLI, Kimi CLI and OpenCode, and a JSONL format for other tools. So far only the Claude Code reader has been used on real sessions; the others are tested on sample logs. npm has binaries for macOS and Linux; on Windows it builds from source for now.</p>
   </main>
 
   <footer class="foot">

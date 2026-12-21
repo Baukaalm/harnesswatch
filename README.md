@@ -40,9 +40,12 @@ The first run looks for your verify commands, writes `harnesswatch.toml` next to
 instructions and opens `http://127.0.0.1:4377/`. The page asks once which skills, subagents,
 hooks and MCP servers are part of your harness. Later runs open the page right away.
 
-You need Node 18 or newer. npm downloads a prebuilt binary for macOS (Apple silicon and Intel),
-Linux (x86-64 and arm64) or Windows (x86-64). To keep the command installed, use
-`npm install -g harnesswatch`.
+You need Node 18 or newer. npm downloads a prebuilt binary for macOS (Apple silicon and Intel)
+or Linux (x86-64 and arm64). To keep the command installed, use `npm install -g harnesswatch`.
+
+Windows is not in npm yet: the registry refused the name of the Windows package, and 0.1.0 went
+out without it. Until that is sorted out, build it [from source](#from-source); it builds and
+passes the tests on Windows.
 
 ## What it checks
 

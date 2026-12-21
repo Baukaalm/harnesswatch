@@ -24,7 +24,7 @@ harnesswatch is an open-source CLI (https://github.com/Baukaalm/harnesswatch, Ap
 2. If `harnesswatch` is not on PATH, install it with `npm install -g harnesswatch`. No npm, or the install needs sudo: stop and ask me. Never use sudo.
 3. No harnesswatch.toml in the harness root: run `harnesswatch init --yes`. There is one: keep it as it is.
 4. Run `harnesswatch scan`. If it finds no sessions, tell me which log folders it looked in and stop there.
-5. Start the wall so that it keeps running after your turn ends (in the background, detached): `harnesswatch watch --no-open`. Its first line is the address, http://127.0.0.1:4377/ unless that port is taken.
+5. Start the wall detached, so that it keeps running after this session ends: `nohup harnesswatch watch --no-open > /tmp/harnesswatch.log 2>&1 &`. The first line of that log is the address, http://127.0.0.1:4377/ unless that port is taken.
 6. Tell me: the verify commands `init` found, the scan summary in three lines, and the address of the wall. I open it and say there which parts are my harness.
 
 Do not edit my instructions, hooks or settings. Do not commit. Do not run anything with `--deep` (it sends text to an agent CLI) unless I ask.

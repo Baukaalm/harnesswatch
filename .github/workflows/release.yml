@@ -117,8 +117,9 @@ jobs:
               npm publish "$1" --access public --provenance
             fi
           }
-          for file in dist/harnesswatch-*-"$version".tgz; do publish "$file"; done
-          publish "dist/harnesswatch-$version.tgz"
+          # `./`: npm reads a bare `dist/x.tgz` as the GitHub repository `dist/x.tgz`.
+          for file in ./dist/harnesswatch-*-"$version".tgz; do publish "$file"; done
+          publish "./dist/harnesswatch-$version.tgz"
       - name: The GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

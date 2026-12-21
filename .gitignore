@@ -2,3 +2,5 @@
 # Internal planning papers: they name private projects and quote private logs. Never published.
 /docs/briefs/
 /docs/design/
+# Finder leaves these behind.
+.DS_Store

@@ -1,0 +1,80 @@
+name: publish
+
+# By hand, when the last step of a `release` run could not finish (npm refused a name, the token
+# was wrong): publishes the packages that run built, without building anything again. A binary
+# package npm refuses is reported and left out; the launcher still goes out, and on that platform
+# it says which package is missing.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "Id of the release run whose packages to publish"
+        required: true
+      tag:
+        description: "The tag that run was for, e.g. v0.1.0"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      id-token: write # npm provenance for the launcher, which this run packs
+      actions: read # the packages of the other run
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: npm-*
+          path: dist
+          merge-multiple: true
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - name: Pack the launcher
+        run: |
+          version="${TAG#v}"
+          [ "$(node -e 'import("./npm/build.mjs").then(m => console.log(m.version()))')" = "$version" ] ||
+            { echo "this commit is not $version" >&2; exit 1; }
+          dir=$(node npm/build.mjs launcher dist/pkg)
+          (cd "$dir" && npm pack --pack-destination "$GITHUB_WORKSPACE/dist")
+          ls -l dist/*.tgz
+      - name: Publish what is not out yet
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          version="${TAG#v}"
+          out() { npm view "$1@$version" version > /dev/null 2>&1; }
+          # The binary packages come from the other run, so they carry no provenance of this one.
+          for file in ./dist/harnesswatch-*-"$version".tgz; do
+            name=$(basename "$file" "-$version.tgz")
+            if out "$name"; then
+              echo "$name@$version is already published"
+            elif ! npm publish "$file" --access public; then
+              echo "::warning::$name@$version was not published; the launcher goes out without it"
+            fi
+          done
+          if out harnesswatch; then
+            echo "harnesswatch@$version is already published"
+          else
+            npm publish "./dist/harnesswatch-$version.tgz" --access public --provenance
+          fi
+      - name: The GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 ||
+            gh release create "$TAG" --verify-tag --generate-notes --title "harnesswatch $TAG"
